@@ -1,13 +1,24 @@
 package com.example.xiaoaiopenai.ui
 
+import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,9 +26,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -25,27 +36,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.xiaoaiopenai.config.ConfigKeys
-import com.example.xiaoaiopenai.config.OpenAiConfig
-import com.example.xiaoaiopenai.net.OpenAiClient
+import com.example.xiaoaiopenai.config.ModeModelConfig
+import com.example.xiaoaiopenai.net.ApiTester
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -53,210 +60,345 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
-import java.io.PrintWriter
-import java.io.StringWriter
+import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private data class HookStatusUi(
+    val id: String,
+    val title: String,
+    val target: String,
+    val state: String,
+    val detail: String
+)
+
+private data class HostStatusUi(
+    val connected: Boolean = false,
+    val hostVersion: String = "未连接（请先唤醒一次超级小爱）",
+    val lastAiMode: String = "-",
+    val lastProvider: String = "-",
+    val lastModel: String = "-",
+    val lastThinking: String = "-",
+    val lastRequestTime: Long = 0L,
+    val hooks: List<HookStatusUi> = emptyList(),
+    val logs: List<String> = emptyList()
+)
+
+private data class ModeDraft(
+    var enabled: Boolean,
+    var provider: String,
+    var baseUrl: String,
+    var apiKey: String,
+    var model: String,
+    var thinking: String,
+    var temp: String
+)
 
 class MainActivity : ComponentActivity() {
+
+    private var remotePrefs: SharedPreferences? = null
+    private var xposedServiceState = mutableStateOf<XposedService?>(null)
+    private var serviceReadyState = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        installCrashRecorder()
         enableEdgeToEdge()
+
+        XposedServiceHelper.registerListener(object : XposedServiceHelper.OnServiceListener {
+            override fun onServiceBind(service: XposedService) {
+                xposedServiceState.value = service
+                remotePrefs = try {
+                    service.getRemotePreferences(ConfigKeys.PREFS_NAME)
+                } catch (_: Throwable) {
+                    null
+                }
+                serviceReadyState.value = true
+            }
+
+            override fun onServiceDied(service: XposedService) {
+                xposedServiceState.value = null
+                remotePrefs = null
+                serviceReadyState.value = false
+            }
+        })
+
         setContent {
-            val controller = remember {
-                ThemeController(
-                    colorSchemeMode = ColorSchemeMode.MonetSystem,
-                    keyColor = Color(0xFF3482FF)
+            val isDark = androidx.compose.foundation.isSystemInDarkTheme()
+            MiuixTheme(colors = if (isDark) darkColorScheme() else lightColorScheme()) {
+                val serviceReady by serviceReadyState
+                val service = xposedServiceState.value
+                val prefs = remotePrefs ?: getSharedPreferences(ConfigKeys.PREFS_NAME, MODE_PRIVATE)
+                MainScreen(
+                    xposedConnected = serviceReady && service != null,
+                    usingRemotePrefs = remotePrefs != null,
+                    frameworkInfo = service?.let { "${it.frameworkName} (API ${it.apiVersion})" } ?: "未检测到 LSPosed 服务",
+                    prefs = prefs
                 )
             }
-            MiuixTheme(controller = controller) {
-                MainScreen()
-            }
-        }
-    }
-
-    private fun installCrashRecorder() {
-        val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            try {
-                val sw = StringWriter()
-                throwable.printStackTrace(PrintWriter(sw))
-                getSharedPreferences(ConfigKeys.PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putString("last_crash", "${thread.name}: ${sw.toString().take(2000)}")
-                    .commit()
-            } catch (_: Throwable) {
-            }
-            defaultHandler?.uncaughtException(thread, throwable)
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MainScreen() {
+private fun MainScreen(
+    xposedConnected: Boolean,
+    usingRemotePrefs: Boolean,
+    frameworkInfo: String,
+    prefs: SharedPreferences
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val localPrefs = remember {
-        context.getSharedPreferences(ConfigKeys.PREFS_NAME, Context.MODE_PRIVATE)
+
+    var enabled by remember(prefs) { mutableStateOf(prefs.getBoolean(ConfigKeys.KEY_ENABLED, true)) }
+    var loggingEnabled by remember(prefs) { mutableStateOf(prefs.getBoolean(ConfigKeys.KEY_LOGGING_ENABLED, true)) }
+    var debugToast by remember(prefs) { mutableStateOf(prefs.getBoolean(ConfigKeys.KEY_DEBUG_TOAST, false)) }
+
+    var systemPromptMode by remember(prefs) {
+        mutableStateOf(prefs.getString(ConfigKeys.KEY_SYSTEM_PROMPT_MODE, ConfigKeys.PROMPT_KEEP) ?: ConfigKeys.PROMPT_KEEP)
+    }
+    var systemPrompt by remember(prefs) {
+        mutableStateOf(prefs.getString(ConfigKeys.KEY_SYSTEM_PROMPT, "") ?: "")
     }
 
-    var lastCrash by remember {
-        mutableStateOf(localPrefs.getString("last_crash", null))
-    }
-    var xposedService by remember { mutableStateOf<XposedService?>(null) }
-    var remotePrefs by remember { mutableStateOf<SharedPreferences?>(null) }
-    var remoteError by remember { mutableStateOf<String?>(null) }
-
-    var enabled by remember { mutableStateOf(localPrefs.getBoolean(ConfigKeys.KEY_ENABLED, true)) }
-    var interceptVoice by remember { mutableStateOf(localPrefs.getBoolean(ConfigKeys.KEY_INTERCEPT_VOICE, true)) }
-    var showThinking by remember { mutableStateOf(localPrefs.getBoolean(ConfigKeys.KEY_SHOW_THINKING, true)) }
-    var enableHistory by remember { mutableStateOf(localPrefs.getBoolean(ConfigKeys.KEY_ENABLE_HISTORY, true)) }
-    var routeFastToBuiltin by remember { mutableStateOf(localPrefs.getBoolean(ConfigKeys.KEY_ROUTE_FAST_TO_BUILTIN, true)) }
-    var debugToast by remember { mutableStateOf(localPrefs.getBoolean(ConfigKeys.KEY_DEBUG_TOAST, false)) }
-    var maxHistoryTurns by remember {
-        mutableStateOf(localPrefs.getInt(ConfigKeys.KEY_MAX_HISTORY_TURNS, ConfigKeys.DEFAULT_MAX_HISTORY_TURNS).toString())
-    }
-    var baseUrl by remember {
-        mutableStateOf(localPrefs.getString(ConfigKeys.KEY_BASE_URL, ConfigKeys.DEFAULT_BASE_URL) ?: ConfigKeys.DEFAULT_BASE_URL)
-    }
-    var apiKey by remember {
-        mutableStateOf(localPrefs.getString(ConfigKeys.KEY_API_KEY, "") ?: "")
-    }
-    var showApiKey by remember { mutableStateOf(false) }
-    var model by remember {
-        mutableStateOf(localPrefs.getString(ConfigKeys.KEY_MODEL, ConfigKeys.DEFAULT_MODEL) ?: ConfigKeys.DEFAULT_MODEL)
-    }
-    var systemPrompt by remember {
-        mutableStateOf(localPrefs.getString(ConfigKeys.KEY_SYSTEM_PROMPT, ConfigKeys.DEFAULT_SYSTEM_PROMPT) ?: ConfigKeys.DEFAULT_SYSTEM_PROMPT)
-    }
-    var temperature by remember {
-        mutableStateOf(localPrefs.getString(ConfigKeys.KEY_TEMPERATURE, ConfigKeys.DEFAULT_TEMPERATURE) ?: ConfigKeys.DEFAULT_TEMPERATURE)
+    var autoStrategy by remember(prefs) {
+        mutableStateOf(prefs.getString(ConfigKeys.KEY_AUTO_STRATEGY, ConfigKeys.AUTO_FOLLOW_EXPERT) ?: ConfigKeys.AUTO_FOLLOW_EXPERT)
     }
 
-    var testStatus by remember { mutableStateOf<String?>(null) }
+    fun loadDraft(prefix: String, defaultThinking: String): ModeDraft {
+        val provider = prefs.getString("${prefix}_provider", ConfigKeys.PROVIDER_OPENAI) ?: ConfigKeys.PROVIDER_OPENAI
+        val defUrl = if (provider == ConfigKeys.PROVIDER_ANTHROPIC) ConfigKeys.DEFAULT_ANTHROPIC_URL else ConfigKeys.DEFAULT_OPENAI_URL
+        val defModel = if (provider == ConfigKeys.PROVIDER_ANTHROPIC) ConfigKeys.DEFAULT_ANTHROPIC_MODEL else ConfigKeys.DEFAULT_MODEL
+        return ModeDraft(
+            enabled = prefs.getBoolean("${prefix}_enabled", true),
+            provider = provider,
+            baseUrl = prefs.getString("${prefix}_base_url", defUrl) ?: defUrl,
+            apiKey = prefs.getString("${prefix}_api_key", "") ?: "",
+            model = prefs.getString("${prefix}_model", defModel) ?: defModel,
+            thinking = prefs.getString("${prefix}_thinking", defaultThinking) ?: defaultThinking,
+            temp = prefs.getString("${prefix}_temp", ConfigKeys.DEFAULT_TEMP) ?: ConfigKeys.DEFAULT_TEMP
+        )
+    }
+
+    var selectedTab by remember { mutableStateOf("EXPERT") }
+    var expertDraft by remember(prefs) { mutableStateOf(loadDraft("expert", ConfigKeys.THINKING_MEDIUM)) }
+    var quickDraft by remember(prefs) { mutableStateOf(loadDraft("quick", ConfigKeys.THINKING_OFF)) }
+    var autoDraft by remember(prefs) { mutableStateOf(loadDraft("auto", ConfigKeys.THINKING_MEDIUM)) }
+
+    var testResultText by remember { mutableStateOf<String?>(null) }
     var isTesting by remember { mutableStateOf(false) }
+    var hostStatus by remember { mutableStateOf(HostStatusUi()) }
 
-    fun writeToPrefs(sp: SharedPreferences, useCommit: Boolean) {
-        val turns = maxHistoryTurns.toIntOrNull()?.coerceIn(1, 30) ?: ConfigKeys.DEFAULT_MAX_HISTORY_TURNS
-        val editor = sp.edit()
-            .putBoolean(ConfigKeys.KEY_ENABLED, enabled)
-            .putBoolean(ConfigKeys.KEY_INTERCEPT_VOICE, interceptVoice)
-            .putBoolean(ConfigKeys.KEY_SHOW_THINKING, showThinking)
-            .putBoolean(ConfigKeys.KEY_ENABLE_HISTORY, enableHistory)
-            .putBoolean(ConfigKeys.KEY_ROUTE_FAST_TO_BUILTIN, routeFastToBuiltin)
-            .putBoolean(ConfigKeys.KEY_DEBUG_TOAST, debugToast)
-            .putInt(ConfigKeys.KEY_MAX_HISTORY_TURNS, turns)
-            .putString(ConfigKeys.KEY_BASE_URL, baseUrl.trim())
-            .putString(ConfigKeys.KEY_API_KEY, apiKey.trim())
-            .putString(ConfigKeys.KEY_MODEL, model.trim())
-            .putString(ConfigKeys.KEY_SYSTEM_PROMPT, systemPrompt)
-            .putString(ConfigKeys.KEY_TEMPERATURE, temperature.trim())
-        if (useCommit) {
-            editor.commit()
+    fun queryHostStatus() {
+        try {
+            val intent = Intent(ConfigKeys.ACTION_QUERY_STATUS).apply {
+                setPackage("com.miui.voiceassist")
+            }
+            context.sendBroadcast(intent)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun clearHostLogs() {
+        try {
+            val intent = Intent(ConfigKeys.ACTION_CLEAR_LOGS).apply {
+                setPackage("com.miui.voiceassist")
+            }
+            context.sendBroadcast(intent)
+        } catch (_: Throwable) {
+        }
+    }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                if (intent?.action == ConfigKeys.ACTION_STATUS_REPLY) {
+                    val raw = intent.getStringExtra(ConfigKeys.EXTRA_STATUS_JSON) ?: return
+                    hostStatus = parseHostStatus(raw)
+                }
+            }
+        }
+        val filter = IntentFilter(ConfigKeys.ACTION_STATUS_REPLY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
         } else {
-            editor.apply()
+            @Suppress("DEPRECATION")
+            context.registerReceiver(receiver, filter)
         }
-    }
-
-    fun saveAll(target: SharedPreferences? = remotePrefs) {
-        try {
-            writeToPrefs(localPrefs, useCommit = false)
-        } catch (t: Throwable) {
-            remoteError = "本地保存异常: ${t.message}"
-        }
-        val rp = target ?: return
-        scope.launch(Dispatchers.IO) {
+        queryHostStatus()
+        onDispose {
             try {
-                writeToPrefs(rp, useCommit = true)
-                withContext(Dispatchers.Main) {
-                    remoteError = null
-                }
-            } catch (t: Throwable) {
-                withContext(Dispatchers.Main) {
-                    remoteError = "远程配置同步失败: ${t.javaClass.simpleName}: ${t.message}"
-                }
+                context.unregisterReceiver(receiver)
+            } catch (_: Throwable) {
             }
         }
     }
 
-    DisposableEffect(Unit) {
-        val listener = object : XposedServiceHelper.OnServiceListener {
-            override fun onServiceBind(service: XposedService) {
-                scope.launch(Dispatchers.Main) {
-                    xposedService = service
-                    try {
-                        val rp = withContext(Dispatchers.IO) {
-                            service.getRemotePreferences(ConfigKeys.PREFS_NAME)
-                        }
-                        remotePrefs = rp
-                        saveAll(rp)
-                    } catch (t: Throwable) {
-                        remoteError = "获取 RemotePreferences 失败: ${t.javaClass.simpleName}: ${t.message}"
-                    }
-                }
-            }
+    fun saveAll() {
+        prefs.edit().apply {
+            putBoolean(ConfigKeys.KEY_ENABLED, enabled)
+            putBoolean(ConfigKeys.KEY_LOGGING_ENABLED, loggingEnabled)
+            putBoolean(ConfigKeys.KEY_DEBUG_TOAST, debugToast)
+            putString(ConfigKeys.KEY_SYSTEM_PROMPT_MODE, systemPromptMode)
+            putString(ConfigKeys.KEY_SYSTEM_PROMPT, systemPrompt)
+            putString(ConfigKeys.KEY_AUTO_STRATEGY, autoStrategy)
 
-            override fun onServiceDied(service: XposedService) {
-                scope.launch(Dispatchers.Main) {
-                    xposedService = null
-                    remotePrefs = null
-                }
+            fun putDraft(prefix: String, d: ModeDraft) {
+                putBoolean("${prefix}_enabled", d.enabled)
+                putString("${prefix}_provider", d.provider)
+                putString("${prefix}_base_url", d.baseUrl.trim())
+                putString("${prefix}_api_key", d.apiKey.trim())
+                putString("${prefix}_model", d.model.trim())
+                putString("${prefix}_thinking", d.thinking)
+                putString("${prefix}_temp", d.temp.trim().ifBlank { ConfigKeys.DEFAULT_TEMP })
             }
+            putDraft("expert", expertDraft)
+            putDraft("quick", quickDraft)
+            putDraft("auto", autoDraft)
+            apply()
         }
-        try {
-            XposedServiceHelper.registerListener(listener)
-        } catch (t: Throwable) {
-            remoteError = "注册 XposedService 失败: ${t.message}"
-        }
-        onDispose { }
+        Toast.makeText(context, "配置已保存（实时生效）", Toast.LENGTH_SHORT).show()
     }
-
-    val scrollBehavior = MiuixScrollBehavior()
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = "小爱 OpenAI 桥接",
-                scrollBehavior = scrollBehavior
+                title = "小爱多协议 AI 桥接",
+                actions = {
+                    TextButton(
+                        text = "保存",
+                        onClick = { saveAll() },
+                        colors = ButtonDefaults.textButtonColorsPrimary()
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
             )
         }
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding()),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
-                top = 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 24.dp
+                start = 16.dp,
+                end = 16.dp,
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                bottom = innerPadding.calculateBottomPadding() + 28.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (!lastCrash.isNullOrBlank()) {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
+            // 1. 模块功能完整性检测
+            item {
+                SmallTitle("模块功能完整性检测")
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatusRow("LSPosed 服务", if (xposedConnected) "已连接 · $frameworkInfo" else frameworkInfo, xposedConnected)
+                        StatusRow("RemotePrefs 通道", if (usingRemotePrefs) "正常（宿主可直接读取）" else "降级为本地存储", usingRemotePrefs)
+                        StatusRow("宿主通信与版本", if (hostStatus.connected) "已连接 · ${hostStatus.hostVersion}" else hostStatus.hostVersion, hostStatus.connected)
+
+                        if (hostStatus.lastRequestTime > 0L) {
+                            val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(hostStatus.lastRequestTime))
+                            Text(
+                                text = "最近请求 [$timeStr]：模式=${hostStatus.lastAiMode} · 协议=${hostStatus.lastProvider} · 模型=${hostStatus.lastModel} · 思考=${hostStatus.lastThinking}",
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceSecondary
+                            )
+                        }
+
+                        if (hostStatus.hooks.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            hostStatus.hooks.forEach { h ->
+                                val badgeColor = when (h.state) {
+                                    "OK" -> Color(0xFF2E7D32)
+                                    "FALLBACK" -> Color(0xFFEF6C00)
+                                    else -> Color(0xFFC62828)
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(h.title, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text(h.state, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = badgeColor)
+                                    }
+                                    Text("${h.target} · ${h.detail}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary)
+                                }
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                text = "刷新检测状态",
+                                onClick = { queryHostStatus() }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. 全局开关
+            item {
+                SmallTitle("全局控制（与 超级小爱->我的->设置 同步）")
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        SwitchPreference(
+                            title = "启用自定义 API 桥接",
+                            summary = "关闭后所有模式将回退至官方小爱服务",
+                            checked = enabled,
+                            onCheckedChange = { enabled = it }
+                        )
+                        SwitchPreference(
+                            title = "启用模块运行日志",
+                            summary = "记录模式路由、协议分发、思考参数与异常信息",
+                            checked = loggingEnabled,
+                            onCheckedChange = { loggingEnabled = it }
+                        )
+                        SwitchPreference(
+                            title = "调试 Toast 提示",
+                            summary = "每次发起对话时弹出当前命中的模式与模型",
+                            checked = debugToast,
+                            onCheckedChange = { debugToast = it }
+                        )
+                    }
+                }
+            }
+
+            // 3. 系统提示词
+            item {
+                SmallTitle("系统提示词定制")
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "检测到上次崩溃日志",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFD32F2F)
-                            )
-                            SelectionContainer {
-                                Text(text = lastCrash!!, fontSize = 11.sp)
-                            }
-                            TextButton(
-                                text = "清除崩溃日志",
-                                onClick = {
-                                    localPrefs.edit().remove("last_crash").apply()
-                                    lastCrash = null
-                                },
+                            OptionChip("保留官方", systemPromptMode == ConfigKeys.PROMPT_KEEP) { systemPromptMode = ConfigKeys.PROMPT_KEEP }
+                            OptionChip("追加到末尾", systemPromptMode == ConfigKeys.PROMPT_APPEND) { systemPromptMode = ConfigKeys.PROMPT_APPEND }
+                            OptionChip("前置到开头", systemPromptMode == ConfigKeys.PROMPT_PREPEND) { systemPromptMode = ConfigKeys.PROMPT_PREPEND }
+                            OptionChip("完全替换", systemPromptMode == ConfigKeys.PROMPT_REPLACE) { systemPromptMode = ConfigKeys.PROMPT_REPLACE }
+                        }
+                        if (systemPromptMode != ConfigKeys.PROMPT_KEEP) {
+                            TextField(
+                                value = systemPrompt,
+                                onValueChange = { systemPrompt = it },
+                                label = "自定义系统提示词",
+                                maxLines = 6,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -264,240 +406,296 @@ private fun MainScreen() {
                 }
             }
 
+            // 4. 自动 / 专家 / 快速 模式配置
             item {
-                val active = xposedService != null
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column {
-                        BasicComponent(
-                            title = if (active) "LSPosed 模块已激活" else "等待 LSPosed 激活",
-                            summary = if (active) {
-                                "${xposedService?.frameworkName} ${xposedService?.frameworkVersion} · API ${xposedService?.apiVersion} · 作用域: com.miui.voiceassist"
-                            } else {
-                                "请在 LSPosed 管理器中启用本模块并勾选「超级小爱 (com.miui.voiceassist)」，修改配置后将自动同步。"
-                            }
-                        )
-                        if (!remoteError.isNullOrBlank()) {
-                            Text(
-                                text = remoteError!!,
-                                fontSize = 12.sp,
-                                color = Color(0xFFD32F2F),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                SmallTitle(text = "功能开关")
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column {
-                        SwitchPreference(
-                            title = "启用 OpenAI 模型替换",
-                            summary = "拦截超级小爱对话请求并转发至标准 OpenAI API",
-                            checked = enabled,
-                            onCheckedChange = {
-                                enabled = it
-                                saveAll()
-                            }
-                        )
-                        SwitchPreference(
-                            title = "接管语音输入",
-                            summary = "保留小米语音转文字(ASR)，将识别结果转发至 OpenAI",
-                            checked = interceptVoice,
-                            onCheckedChange = {
-                                interceptVoice = it
-                                saveAll()
-                            }
-                        )
-                        SwitchPreference(
-                            title = "显示思考过程",
-                            summary = "兼容 DeepSeek-R1 等模型的 reasoning_content 思考链卡片",
-                            checked = showThinking,
-                            onCheckedChange = {
-                                showThinking = it
-                                saveAll()
-                            }
-                        )
-                        SwitchPreference(
-                            title = "多轮对话上下文",
-                            summary = "在内存中保留近期对话历史以支持连续追问",
-                            checked = enableHistory,
-                            onCheckedChange = {
-                                enableHistory = it
-                                saveAll()
-                            }
-                        )
-                        SwitchPreference(
-                            title = "快速模式走内置 OpenAI",
-                            summary = "将快速模式也路由至超级小爱内置 OpenAI 引擎，确保快速/专家模式均生效",
-                            checked = routeFastToBuiltin,
-                            onCheckedChange = {
-                                routeFastToBuiltin = it
-                                saveAll()
-                            }
-                        )
-                        SwitchPreference(
-                            title = "调试提示 (Toast)",
-                            summary = "在超级小爱内弹出加载与拦截提示，用于排查模块是否生效",
-                            checked = debugToast,
-                            onCheckedChange = {
-                                debugToast = it
-                                saveAll()
-                            }
-                        )
-                    }
-                }
-            }
-
-            item {
-                SmallTitle(text = "OpenAI API 配置")
+                SmallTitle("模式独立配置（自动 / 专家 / 快速）")
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(text = "Base URL", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        TextField(
-                            value = baseUrl,
-                            onValueChange = {
-                                baseUrl = it
-                                saveAll()
-                            },
-                            label = "例如 https://api.openai.com/v1",
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OptionChip("自动 (Auto)", selectedTab == "AUTO") { selectedTab = "AUTO" }
+                            OptionChip("专家 (Expert)", selectedTab == "EXPERT") { selectedTab = "EXPERT" }
+                            OptionChip("快速 (Quick)", selectedTab == "QUICK") { selectedTab = "QUICK" }
+                        }
 
-                        Text(text = "API Key", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        TextField(
-                            value = apiKey,
-                            onValueChange = {
-                                apiKey = it
-                                saveAll()
-                            },
-                            label = "sk-...",
-                            singleLine = true,
-                            visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        TextButton(
-                            text = if (showApiKey) "隐藏 API Key" else "显示 API Key",
-                            onClick = { showApiKey = !showApiKey },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Text(text = "模型名称 (Model)", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        TextField(
-                            value = model,
-                            onValueChange = {
-                                model = it
-                                saveAll()
-                            },
-                            label = "例如 gpt-4o-mini / deepseek-chat",
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(text = "Temperature", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Spacer(modifier = Modifier.height(6.dp))
-                                TextField(
-                                    value = temperature,
-                                    onValueChange = {
-                                        temperature = it
-                                        saveAll()
-                                    },
-                                    label = "0.0 ~ 2.0",
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(text = "上下文轮数", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Spacer(modifier = Modifier.height(6.dp))
-                                TextField(
-                                    value = maxHistoryTurns,
-                                    onValueChange = {
-                                        maxHistoryTurns = it
-                                        saveAll()
-                                    },
-                                    label = "默认 6",
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                        if (selectedTab == "AUTO") {
+                            Text("自动模式路由策略", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OptionChip("使用官方模型", autoStrategy == ConfigKeys.AUTO_OFFICIAL) { autoStrategy = ConfigKeys.AUTO_OFFICIAL }
+                                OptionChip("跟随快速模式", autoStrategy == ConfigKeys.AUTO_FOLLOW_QUICK) { autoStrategy = ConfigKeys.AUTO_FOLLOW_QUICK }
+                                OptionChip("跟随专家模式", autoStrategy == ConfigKeys.AUTO_FOLLOW_EXPERT) { autoStrategy = ConfigKeys.AUTO_FOLLOW_EXPERT }
+                                OptionChip("独立自定义", autoStrategy == ConfigKeys.AUTO_CUSTOM) { autoStrategy = ConfigKeys.AUTO_CUSTOM }
                             }
                         }
 
-                        Text(text = "System Prompt", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        TextField(
-                            value = systemPrompt,
-                            onValueChange = {
-                                systemPrompt = it
-                                saveAll()
-                            },
-                            label = "系统提示词",
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        val activeDraft: ModeDraft? = when (selectedTab) {
+                            "EXPERT" -> expertDraft
+                            "QUICK" -> quickDraft
+                            "AUTO" -> if (autoStrategy == ConfigKeys.AUTO_CUSTOM) autoDraft else null
+                            else -> expertDraft
+                        }
+
+                        val updateDraft: (ModeDraft) -> Unit = { updated ->
+                            when (selectedTab) {
+                                "EXPERT" -> expertDraft = updated
+                                "QUICK" -> quickDraft = updated
+                                "AUTO" -> autoDraft = updated
+                            }
+                        }
+
+                        if (activeDraft == null) {
+                            Text(
+                                text = when (autoStrategy) {
+                                    ConfigKeys.AUTO_OFFICIAL -> "当前自动模式将直接使用超级小爱官方大模型。"
+                                    ConfigKeys.AUTO_FOLLOW_QUICK -> "当前自动模式将复用「快速 (Quick)」的协议、模型与思考强度。"
+                                    else -> "当前自动模式将复用「专家 (Expert)」的协议、模型与思考强度。"
+                                },
+                                fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceSecondary
+                            )
+                        } else {
+                            SwitchPreference(
+                                title = "启用该模式自定义模型",
+                                summary = "关闭时该模式将走官方通道",
+                                checked = activeDraft.enabled,
+                                onCheckedChange = { updateDraft(activeDraft.copy(enabled = it)) }
+                            )
+
+                            Text("API 协议（使用小爱内置兼容引擎）", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OptionChip("OpenAI Chat", activeDraft.provider == ConfigKeys.PROVIDER_OPENAI) {
+                                    val newUrl = if (activeDraft.baseUrl == ConfigKeys.DEFAULT_ANTHROPIC_URL) ConfigKeys.DEFAULT_OPENAI_URL else activeDraft.baseUrl
+                                    updateDraft(activeDraft.copy(provider = ConfigKeys.PROVIDER_OPENAI, baseUrl = newUrl))
+                                }
+                                OptionChip("OpenAI Responses", activeDraft.provider == ConfigKeys.PROVIDER_OPENAI_RESPONSES) {
+                                    val newUrl = if (activeDraft.baseUrl == ConfigKeys.DEFAULT_ANTHROPIC_URL) ConfigKeys.DEFAULT_OPENAI_URL else activeDraft.baseUrl
+                                    updateDraft(activeDraft.copy(provider = ConfigKeys.PROVIDER_OPENAI_RESPONSES, baseUrl = newUrl))
+                                }
+                                OptionChip("Anthropic", activeDraft.provider == ConfigKeys.PROVIDER_ANTHROPIC) {
+                                    val newUrl = if (activeDraft.baseUrl == ConfigKeys.DEFAULT_OPENAI_URL) ConfigKeys.DEFAULT_ANTHROPIC_URL else activeDraft.baseUrl
+                                    val newModel = if (activeDraft.model == ConfigKeys.DEFAULT_MODEL) ConfigKeys.DEFAULT_ANTHROPIC_MODEL else activeDraft.model
+                                    updateDraft(activeDraft.copy(provider = ConfigKeys.PROVIDER_ANTHROPIC, baseUrl = newUrl, model = newModel))
+                                }
+                            }
+
+                            TextField(
+                                value = activeDraft.baseUrl,
+                                onValueChange = { updateDraft(activeDraft.copy(baseUrl = it)) },
+                                label = "Base URL（如 https://api.openai.com/v1 或 https://api.anthropic.com/v1）",
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            TextField(
+                                value = activeDraft.apiKey,
+                                onValueChange = { updateDraft(activeDraft.copy(apiKey = it)) },
+                                label = "API Key",
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            TextField(
+                                value = activeDraft.model,
+                                onValueChange = { updateDraft(activeDraft.copy(model = it)) },
+                                label = "模型名称（如 gpt-4o / claude-sonnet-4-20250514 / deepseek-reasoner）",
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Text("思考强度", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OptionChip("关闭", activeDraft.thinking == ConfigKeys.THINKING_OFF) { updateDraft(activeDraft.copy(thinking = ConfigKeys.THINKING_OFF)) }
+                                OptionChip("低 (Low)", activeDraft.thinking == ConfigKeys.THINKING_LOW) { updateDraft(activeDraft.copy(thinking = ConfigKeys.THINKING_LOW)) }
+                                OptionChip("中 (Medium)", activeDraft.thinking == ConfigKeys.THINKING_MEDIUM) { updateDraft(activeDraft.copy(thinking = ConfigKeys.THINKING_MEDIUM)) }
+                                OptionChip("高 (High)", activeDraft.thinking == ConfigKeys.THINKING_HIGH) { updateDraft(activeDraft.copy(thinking = ConfigKeys.THINKING_HIGH)) }
+                            }
+
+                            TextField(
+                                value = activeDraft.temp,
+                                onValueChange = { updateDraft(activeDraft.copy(temp = it)) },
+                                label = "温度 Temperature (0.0 - 2.0)",
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(
+                                    text = if (isTesting) "测试中..." else "测试当前配置连通性",
+                                    enabled = !isTesting,
+                                    onClick = {
+                                        isTesting = true
+                                        testResultText = null
+                                        scope.launch {
+                                            val cfg = ModeModelConfig(
+                                                enabled = activeDraft.enabled,
+                                                provider = activeDraft.provider,
+                                                baseUrl = activeDraft.baseUrl,
+                                                apiKey = activeDraft.apiKey,
+                                                model = activeDraft.model,
+                                                thinking = activeDraft.thinking,
+                                                temperature = activeDraft.temp.toDoubleOrNull() ?: 0.7
+                                            )
+                                            val res = ApiTester.testConnection(cfg)
+                                            testResultText = res.message
+                                            isTesting = false
+                                        }
+                                    },
+                                    colors = ButtonDefaults.textButtonColorsPrimary()
+                                )
+                                TextButton(
+                                    text = "保存全部配置",
+                                    onClick = { saveAll() }
+                                )
+                            }
+
+                            testResultText?.let { msg ->
+                                Text(
+                                    text = msg,
+                                    fontSize = 12.sp,
+                                    color = if (msg.contains("成功")) Color(0xFF2E7D32) else Color(0xFFC62828)
+                                )
+                            }
+                        }
                     }
                 }
             }
 
+            // 5. 模块日志
             item {
-                SmallTitle(text = "连接测试与保存")
+                SmallTitle("模块运行日志")
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        TextButton(
-                            text = if (isTesting) "正在测试连接..." else "测试 API 连通性",
-                            enabled = !isTesting,
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                            onClick = {
-                                saveAll()
-                                isTesting = true
-                                testStatus = null
-                                val cfg = OpenAiConfig(
-                                    enabled = enabled,
-                                    interceptVoice = interceptVoice,
-                                    showThinking = showThinking,
-                                    enableHistory = enableHistory,
-                                    maxHistoryTurns = maxHistoryTurns.toIntOrNull() ?: 6,
-                                    baseUrl = baseUrl,
-                                    apiKey = apiKey,
-                                    model = model,
-                                    systemPrompt = systemPrompt,
-                                    temperature = temperature.toDoubleOrNull() ?: 0.7
-                                )
-                                scope.launch {
-                                    val res = withContext(Dispatchers.IO) {
-                                        OpenAiClient.testConnection(cfg)
-                                    }
-                                    testStatus = res.fold(
-                                        onSuccess = { it },
-                                        onFailure = { "失败: ${it.message ?: it.javaClass.simpleName}" }
-                                    )
-                                    isTesting = false
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(text = "刷新日志", onClick = { queryHostStatus() })
+                            TextButton(
+                                text = "复制日志",
+                                onClick = {
+                                    val text = hostStatus.logs.joinToString("\n").ifBlank { "暂无日志" }
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("XiaoAiOpenAI Logs", text))
+                                    Toast.makeText(context, "已复制 ${hostStatus.logs.size} 条日志", Toast.LENGTH_SHORT).show()
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        if (testStatus != null) {
+                            )
+                            TextButton(
+                                text = "清空",
+                                onClick = {
+                                    clearHostLogs()
+                                    Toast.makeText(context, "已发送清空指令", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.3f),
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .padding(10.dp)
+                        ) {
+                            val logBody = if (hostStatus.logs.isEmpty()) {
+                                "暂无宿主日志。请确保已在 LSPosed 中勾选「超级小爱」并重启超级小爱进程，然后点击「刷新日志」。"
+                            } else {
+                                hostStatus.logs.takeLast(80).joinToString("\n")
+                            }
                             Text(
-                                text = testStatus!!,
-                                fontSize = 13.sp
+                                text = logBody,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                lineHeight = 15.sp
                             )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StatusRow(label: String, value: String, ok: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            color = if (ok) Color(0xFF2E7D32) else MiuixTheme.colorScheme.onSurfaceSecondary
+        )
+    }
+}
+
+@Composable
+private fun OptionChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    TextButton(
+        text = text,
+        onClick = onClick,
+        colors = if (selected) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors()
+    )
+}
+
+private fun parseHostStatus(raw: String): HostStatusUi {
+    return try {
+        val root = JSONObject(raw)
+        val hooksArr = root.optJSONArray("hooks")
+        val hooks = buildList {
+            if (hooksArr != null) {
+                for (i in 0 until hooksArr.length()) {
+                    val o = hooksArr.optJSONObject(i) ?: continue
+                    add(
+                        HookStatusUi(
+                            id = o.optString("id"),
+                            title = o.optString("title"),
+                            target = o.optString("target"),
+                            state = o.optString("state"),
+                            detail = o.optString("detail")
+                        )
+                    )
+                }
+            }
+        }
+        val logsArr = root.optJSONArray("logs")
+        val logs = buildList {
+            if (logsArr != null) {
+                for (i in 0 until logsArr.length()) {
+                    add(logsArr.optString(i))
+                }
+            }
+        }
+        HostStatusUi(
+            connected = true,
+            hostVersion = root.optString("hostVersion", "unknown"),
+            lastAiMode = root.optString("lastAiMode", "-"),
+            lastProvider = root.optString("lastProvider", "-"),
+            lastModel = root.optString("lastModel", "-"),
+            lastThinking = root.optString("lastThinking", "-"),
+            lastRequestTime = root.optLong("lastRequestTime", 0L),
+            hooks = hooks,
+            logs = logs
+        )
+    } catch (_: Throwable) {
+        HostStatusUi(connected = false)
     }
 }

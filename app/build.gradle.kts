@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.xiaoaiopenai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.0.5"
+        versionCode = 200
+        versionName = "2.0.0"
     }
 
     buildTypes {

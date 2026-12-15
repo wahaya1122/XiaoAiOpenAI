@@ -3,37 +3,133 @@ package com.example.xiaoaiopenai.config
 object ConfigKeys {
     const val PREFS_NAME = "xiaoai_openai_prefs"
 
-    const val KEY_ENABLED = "enabled"
-    const val KEY_INTERCEPT_VOICE = "intercept_voice"
-    const val KEY_SHOW_THINKING = "show_thinking"
-    const val KEY_ENABLE_HISTORY = "enable_history"
-    const val KEY_MAX_HISTORY_TURNS = "max_history_turns"
-    const val KEY_ROUTE_FAST_TO_BUILTIN = "route_fast_to_builtin"
-    const val KEY_DEBUG_TOAST = "debug_toast"
-    const val KEY_BASE_URL = "base_url"
-    const val KEY_API_KEY = "api_key"
-    const val KEY_MODEL = "model"
-    const val KEY_SYSTEM_PROMPT = "system_prompt"
-    const val KEY_TEMPERATURE = "temperature"
+    const val ACTION_QUERY_STATUS = "com.example.xiaoaiopenai.ACTION_QUERY_STATUS"
+    const val ACTION_STATUS_REPLY = "com.example.xiaoaiopenai.ACTION_STATUS_REPLY"
+    const val ACTION_CLEAR_LOGS = "com.example.xiaoaiopenai.ACTION_CLEAR_LOGS"
+    const val EXTRA_STATUS_JSON = "status_json"
 
-    const val DEFAULT_BASE_URL = "https://api.openai.com/v1"
+    // Global
+    const val KEY_ENABLED = "enabled"
+    const val KEY_LOGGING_ENABLED = "logging_enabled"
+    const val KEY_DEBUG_TOAST = "debug_toast"
+
+    // System Prompt
+    const val KEY_SYSTEM_PROMPT_MODE = "system_prompt_mode" // keep, append, prepend, replace
+    const val KEY_SYSTEM_PROMPT = "system_prompt"
+
+    // Expert Mode
+    const val KEY_EXPERT_ENABLED = "expert_enabled"
+    const val KEY_EXPERT_PROVIDER = "expert_provider" // openai, openai-responses, anthropic
+    const val KEY_EXPERT_BASE_URL = "expert_base_url"
+    const val KEY_EXPERT_API_KEY = "expert_api_key"
+    const val KEY_EXPERT_MODEL = "expert_model"
+    const val KEY_EXPERT_THINKING = "expert_thinking" // off, low, medium, high
+    const val KEY_EXPERT_TEMP = "expert_temp"
+
+    // Quick Mode
+    const val KEY_QUICK_ENABLED = "quick_enabled"
+    const val KEY_QUICK_PROVIDER = "quick_provider"
+    const val KEY_QUICK_BASE_URL = "quick_base_url"
+    const val KEY_QUICK_API_KEY = "quick_api_key"
+    const val KEY_QUICK_MODEL = "quick_model"
+    const val KEY_QUICK_THINKING = "quick_thinking"
+    const val KEY_QUICK_TEMP = "quick_temp"
+
+    // Auto Mode
+    const val KEY_AUTO_STRATEGY = "auto_strategy" // official, follow_quick, follow_expert, custom
+    const val KEY_AUTO_PROVIDER = "auto_provider"
+    const val KEY_AUTO_BASE_URL = "auto_base_url"
+    const val KEY_AUTO_API_KEY = "auto_api_key"
+    const val KEY_AUTO_MODEL = "auto_model"
+    const val KEY_AUTO_THINKING = "auto_thinking"
+    const val KEY_AUTO_TEMP = "auto_temp"
+
+    const val PROVIDER_OPENAI = "openai"
+    const val PROVIDER_OPENAI_RESPONSES = "openai-responses"
+    const val PROVIDER_ANTHROPIC = "anthropic"
+
+    const val THINKING_OFF = "off"
+    const val THINKING_LOW = "low"
+    const val THINKING_MEDIUM = "medium"
+    const val THINKING_HIGH = "high"
+
+    const val PROMPT_KEEP = "keep"
+    const val PROMPT_APPEND = "append"
+    const val PROMPT_PREPEND = "prepend"
+    const val PROMPT_REPLACE = "replace"
+
+    const val AUTO_OFFICIAL = "official"
+    const val AUTO_FOLLOW_QUICK = "follow_quick"
+    const val AUTO_FOLLOW_EXPERT = "follow_expert"
+    const val AUTO_CUSTOM = "custom"
+
+    const val DEFAULT_OPENAI_URL = "https://api.openai.com/v1"
+    const val DEFAULT_ANTHROPIC_URL = "https://api.anthropic.com"
     const val DEFAULT_MODEL = "gpt-4o-mini"
-    const val DEFAULT_SYSTEM_PROMPT = "你是超级小爱，一个聪明、简洁、乐于助人的中文 AI 助手。请直接给出清晰准确的回答。"
-    const val DEFAULT_TEMPERATURE = "0.7"
-    const val DEFAULT_MAX_HISTORY_TURNS = 6
+    const val DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-4-20250514"
+    const val DEFAULT_TEMP = "0.7"
 }
 
-data class OpenAiConfig(
+data class ModeModelConfig(
+    val enabled: Boolean,
+    val provider: String,
+    val baseUrl: String,
+    val apiKey: String,
+    val model: String,
+    val thinking: String,
+    val temperature: Double
+) {
+    fun isReady(): Boolean = enabled && apiKey.isNotBlank() && model.isNotBlank() && baseUrl.isNotBlank()
+}
+
+data class ModuleConfig(
     val enabled: Boolean = true,
-    val interceptVoice: Boolean = true,
-    val showThinking: Boolean = true,
-    val enableHistory: Boolean = true,
-    val maxHistoryTurns: Int = ConfigKeys.DEFAULT_MAX_HISTORY_TURNS,
-    val routeFastToBuiltin: Boolean = true,
+    val loggingEnabled: Boolean = true,
     val debugToast: Boolean = false,
-    val baseUrl: String = ConfigKeys.DEFAULT_BASE_URL,
-    val apiKey: String = "",
-    val model: String = ConfigKeys.DEFAULT_MODEL,
-    val systemPrompt: String = ConfigKeys.DEFAULT_SYSTEM_PROMPT,
-    val temperature: Double = 0.7
-)
+    val systemPromptMode: String = ConfigKeys.PROMPT_KEEP,
+    val systemPrompt: String = "",
+    val expert: ModeModelConfig = ModeModelConfig(
+        enabled = true,
+        provider = ConfigKeys.PROVIDER_OPENAI,
+        baseUrl = ConfigKeys.DEFAULT_OPENAI_URL,
+        apiKey = "",
+        model = ConfigKeys.DEFAULT_MODEL,
+        thinking = ConfigKeys.THINKING_MEDIUM,
+        temperature = 0.7
+    ),
+    val quick: ModeModelConfig = ModeModelConfig(
+        enabled = true,
+        provider = ConfigKeys.PROVIDER_OPENAI,
+        baseUrl = ConfigKeys.DEFAULT_OPENAI_URL,
+        apiKey = "",
+        model = ConfigKeys.DEFAULT_MODEL,
+        thinking = ConfigKeys.THINKING_OFF,
+        temperature = 0.7
+    ),
+    val autoStrategy: String = ConfigKeys.AUTO_FOLLOW_EXPERT,
+    val autoCustom: ModeModelConfig = ModeModelConfig(
+        enabled = true,
+        provider = ConfigKeys.PROVIDER_OPENAI,
+        baseUrl = ConfigKeys.DEFAULT_OPENAI_URL,
+        apiKey = "",
+        model = ConfigKeys.DEFAULT_MODEL,
+        thinking = ConfigKeys.THINKING_MEDIUM,
+        temperature = 0.7
+    )
+) {
+    fun resolveForMode(modeName: String): ModeModelConfig? {
+        if (!enabled) return null
+        return when (modeName) {
+            "QUICK" -> quick.takeIf { it.isReady() }
+            "EXPERT" -> expert.takeIf { it.isReady() }
+            "AUTO" -> when (autoStrategy) {
+                ConfigKeys.AUTO_OFFICIAL -> null
+                ConfigKeys.AUTO_FOLLOW_QUICK -> quick.takeIf { it.isReady() }
+                ConfigKeys.AUTO_FOLLOW_EXPERT -> expert.takeIf { it.isReady() }
+                ConfigKeys.AUTO_CUSTOM -> autoCustom.takeIf { it.isReady() }
+                else -> expert.takeIf { it.isReady() }
+            }
+            else -> expert.takeIf { it.isReady() }
+        }
+    }
+}
