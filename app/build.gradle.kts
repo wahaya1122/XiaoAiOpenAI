@@ -7,11 +7,11 @@ plugins {
 }
 
 android {
-    namespace = "com.example.xiaoaiopenai"
+    namespace = "io.github.wahaya1122.xiaoaiopenai"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.example.xiaoaiopenai"
+        applicationId = "io.github.wahaya1122.xiaoaiopenai"
         minSdk = 26
         targetSdk = 34
         versionCode = 201

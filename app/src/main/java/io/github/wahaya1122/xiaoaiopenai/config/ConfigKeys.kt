@@ -1,11 +1,11 @@
-package com.example.xiaoaiopenai.config
+package io.github.wahaya1122.xiaoaiopenai.config
 
 object ConfigKeys {
     const val PREFS_NAME = "xiaoai_openai_prefs"
 
-    const val ACTION_QUERY_STATUS = "com.example.xiaoaiopenai.ACTION_QUERY_STATUS"
-    const val ACTION_STATUS_REPLY = "com.example.xiaoaiopenai.ACTION_STATUS_REPLY"
-    const val ACTION_CLEAR_LOGS = "com.example.xiaoaiopenai.ACTION_CLEAR_LOGS"
+    const val ACTION_QUERY_STATUS = "io.github.wahaya1122.xiaoaiopenai.ACTION_QUERY_STATUS"
+    const val ACTION_STATUS_REPLY = "io.github.wahaya1122.xiaoaiopenai.ACTION_STATUS_REPLY"
+    const val ACTION_CLEAR_LOGS = "io.github.wahaya1122.xiaoaiopenai.ACTION_CLEAR_LOGS"
     const val EXTRA_STATUS_JSON = "status_json"
 
     // Global

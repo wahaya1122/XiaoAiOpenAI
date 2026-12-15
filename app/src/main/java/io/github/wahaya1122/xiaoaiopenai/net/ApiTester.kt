@@ -1,7 +1,7 @@
-package com.example.xiaoaiopenai.net
+package io.github.wahaya1122.xiaoaiopenai.net
 
-import com.example.xiaoaiopenai.config.ConfigKeys
-import com.example.xiaoaiopenai.config.ModeModelConfig
+import io.github.wahaya1122.xiaoaiopenai.config.ConfigKeys
+import io.github.wahaya1122.xiaoaiopenai.config.ModeModelConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray

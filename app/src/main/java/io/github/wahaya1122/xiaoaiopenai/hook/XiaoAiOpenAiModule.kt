@@ -1,4 +1,4 @@
-package com.example.xiaoaiopenai.hook
+package io.github.wahaya1122.xiaoaiopenai.hook
 
 import android.app.Application
 import android.content.BroadcastReceiver
@@ -10,10 +10,10 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
-import com.example.xiaoaiopenai.config.ConfigKeys
-import com.example.xiaoaiopenai.config.ModeModelConfig
-import com.example.xiaoaiopenai.config.ModuleConfig
-import com.example.xiaoaiopenai.log.ModuleLogger
+import io.github.wahaya1122.xiaoaiopenai.config.ConfigKeys
+import io.github.wahaya1122.xiaoaiopenai.config.ModeModelConfig
+import io.github.wahaya1122.xiaoaiopenai.config.ModuleConfig
+import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import java.lang.reflect.Method
@@ -27,7 +27,7 @@ class XiaoAiOpenAiModule : XposedModule() {
     companion object {
         private const val TAG = "XiaoAiOpenAI"
         private const val TARGET_PKG = "com.miui.voiceassist"
-        private const val MODULE_PKG = "com.example.xiaoaiopenai"
+        private const val MODULE_PKG = "io.github.wahaya1122.xiaoaiopenai"
         private const val PREF_KEY_SETTINGS_BRIDGE = "key_xiaoai_openai_bridge"
 
         private val mainHandler = Handler(Looper.getMainLooper())

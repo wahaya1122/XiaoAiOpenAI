@@ -1,4 +1,4 @@
-package com.example.xiaoaiopenai.ui
+package io.github.wahaya1122.xiaoaiopenai.ui
 
 import android.content.BroadcastReceiver
 import android.content.ClipData
@@ -42,9 +42,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.xiaoaiopenai.config.ConfigKeys
-import com.example.xiaoaiopenai.config.ModeModelConfig
-import com.example.xiaoaiopenai.net.ApiTester
+import io.github.wahaya1122.xiaoaiopenai.config.ConfigKeys
+import io.github.wahaya1122.xiaoaiopenai.config.ModeModelConfig
+import io.github.wahaya1122.xiaoaiopenai.net.ApiTester
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import kotlinx.coroutines.launch

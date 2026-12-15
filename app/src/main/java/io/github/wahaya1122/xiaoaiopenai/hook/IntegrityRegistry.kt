@@ -1,6 +1,6 @@
-package com.example.xiaoaiopenai.hook
+package io.github.wahaya1122.xiaoaiopenai.hook
 
-import com.example.xiaoaiopenai.log.ModuleLogger
+import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap

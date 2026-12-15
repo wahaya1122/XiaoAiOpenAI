@@ -1,4 +1,4 @@
-package com.example.xiaoaiopenai.log
+package io.github.wahaya1122.xiaoaiopenai.log
 
 import android.content.Context
 import android.util.Log
