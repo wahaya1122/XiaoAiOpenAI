@@ -154,6 +154,7 @@ private fun MainScreen(
     var enabled by remember(prefs) { mutableStateOf(prefs.getBoolean(ConfigKeys.KEY_ENABLED, true)) }
     var loggingEnabled by remember(prefs) { mutableStateOf(prefs.getBoolean(ConfigKeys.KEY_LOGGING_ENABLED, true)) }
     var debugToast by remember(prefs) { mutableStateOf(prefs.getBoolean(ConfigKeys.KEY_DEBUG_TOAST, false)) }
+    var hookVoiceOverlay by remember(prefs) { mutableStateOf(prefs.getBoolean(ConfigKeys.KEY_HOOK_VOICE_OVERLAY, true)) }
 
     var systemPromptMode by remember(prefs) {
         mutableStateOf(prefs.getString(ConfigKeys.KEY_SYSTEM_PROMPT_MODE, ConfigKeys.PROMPT_KEEP) ?: ConfigKeys.PROMPT_KEEP)
@@ -240,6 +241,7 @@ private fun MainScreen(
             putBoolean(ConfigKeys.KEY_ENABLED, enabled)
             putBoolean(ConfigKeys.KEY_LOGGING_ENABLED, loggingEnabled)
             putBoolean(ConfigKeys.KEY_DEBUG_TOAST, debugToast)
+            putBoolean(ConfigKeys.KEY_HOOK_VOICE_OVERLAY, hookVoiceOverlay)
             putString(ConfigKeys.KEY_SYSTEM_PROMPT_MODE, systemPromptMode)
             putString(ConfigKeys.KEY_SYSTEM_PROMPT, systemPrompt)
             putString(ConfigKeys.KEY_AUTO_STRATEGY, autoStrategy)
@@ -365,6 +367,12 @@ private fun MainScreen(
                             summary = "记录模式路由、协议分发、思考参数与异常信息",
                             checked = loggingEnabled,
                             onCheckedChange = { loggingEnabled = it }
+                        )
+                        SwitchPreference(
+                            title = "接管长按电源键 / 语音浮层",
+                            summary = "开启后长按电源键语音对话也将路由至自定义 API",
+                            checked = hookVoiceOverlay,
+                            onCheckedChange = { hookVoiceOverlay = it }
                         )
                         SwitchPreference(
                             title = "调试 Toast 提示",

@@ -33,6 +33,7 @@ class XiaoAiOpenAiModule : XposedModule() {
         private val mainHandler = Handler(Looper.getMainLooper())
         private val receiverRegistered = AtomicBoolean(false)
         private val thinkingByConfigId = ConcurrentHashMap<Int, String>()
+        private val isInVoiceOverlay = ThreadLocal.withInitial { false }
 
         @Volatile
         private var aiModeMethod: Method? = null
@@ -46,7 +47,7 @@ class XiaoAiOpenAiModule : XposedModule() {
         val cfg = loadConfig()
         ModuleLogger.loggingEnabled = cfg.loggingEnabled
         if (cfg.debugToast) {
-            showToast("XiaoAiOpenAI v2.1.0 已加载")
+            showToast("XiaoAiOpenAI v2.2.0 已加载")
         }
 
         HookLocator.initSession(param.applicationInfo?.sourceDir)
@@ -54,6 +55,7 @@ class XiaoAiOpenAiModule : XposedModule() {
             hookApplicationLifecycle(cl)
             hookVoiceSettingsEntry(cl)
             hookModeRouting(cl)
+            hookVoiceOverlayRoute(cl)
             hookBuiltInLlmPipeline(cl)
         } finally {
             HookLocator.closeSession()
@@ -382,6 +384,74 @@ class XiaoAiOpenAiModule : XposedModule() {
                 "e51.b0.resolveEngineId",
                 HookState.FAILED,
                 "未找到 resolveEngineId"
+            )
+        }
+    }
+
+
+    private fun hookVoiceOverlayRoute(cl: ClassLoader) {
+        val voiceStart = HookLocator.locateVoiceSpeechStart(cl)
+        if (voiceStart == null) {
+            IntegrityRegistry.record(
+                "10_voice_overlay",
+                "长按电源键 / 语音浮层路由",
+                "p31.p1.O",
+                HookState.FAILED,
+                "未定位到语音入口方法"
+            )
+            return
+        }
+        val getEngine = HookLocator.locateGetEngineMethod(cl, voiceStart.method.declaringClass)
+        if (getEngine == null) {
+            IntegrityRegistry.record(
+                "10_voice_overlay",
+                "长按电源键 / 语音浮层路由",
+                "p31.p1.m",
+                HookState.FAILED,
+                "未定位到引擎获取方法"
+            )
+            return
+        }
+        try {
+            hook(voiceStart.method).intercept { chain ->
+                val cfg = loadConfig()
+                val mode = getCurrentAiModeName()
+                if (cfg.hookVoiceOverlay && cfg.resolveForMode(mode) != null) {
+                    isInVoiceOverlay.set(true)
+                    try {
+                        return@intercept chain.proceed()
+                    } finally {
+                        isInVoiceOverlay.set(false)
+                    }
+                }
+                chain.proceed()
+            }
+            hook(getEngine.method).intercept { chain ->
+                if (isInVoiceOverlay.get() == true && chain.getArg(0) == "main") {
+                    val miclawEngine = chain.proceed(arrayOf("miclaw_v2"))
+                    if (miclawEngine != null) {
+                        ModuleLogger.i("VoiceRoute", "Overlay voice route: main -> miclaw_v2")
+                        return@intercept miclawEngine
+                    }
+                    ModuleLogger.w("VoiceRoute", "miclaw_v2 engine unavailable, fallback to main")
+                }
+                chain.proceed()
+            }
+            IntegrityRegistry.record(
+                "10_voice_overlay",
+                "长按电源键 / 语音浮层路由",
+                "${voiceStart.detail} + ${getEngine.detail}",
+                if (voiceStart.usedFallback || getEngine.usedFallback) HookState.FALLBACK else HookState.OK,
+                "语音唤醒与长按电源键浮层已接入内置兼容引擎"
+            )
+        } catch (t: Throwable) {
+            ModuleLogger.e("VoiceRoute", "Failed to hook voice overlay", t)
+            IntegrityRegistry.record(
+                "10_voice_overlay",
+                "长按电源键 / 语音浮层路由",
+                voiceStart.detail,
+                HookState.FAILED,
+                t.message ?: "hook error"
             )
         }
     }
@@ -787,6 +857,7 @@ class XiaoAiOpenAiModule : XposedModule() {
             enabled = prefs.getBoolean(ConfigKeys.KEY_ENABLED, true),
             loggingEnabled = prefs.getBoolean(ConfigKeys.KEY_LOGGING_ENABLED, true),
             debugToast = prefs.getBoolean(ConfigKeys.KEY_DEBUG_TOAST, false),
+            hookVoiceOverlay = prefs.getBoolean(ConfigKeys.KEY_HOOK_VOICE_OVERLAY, true),
             systemPromptMode = prefs.getString(ConfigKeys.KEY_SYSTEM_PROMPT_MODE, ConfigKeys.PROMPT_KEEP)
                 ?: ConfigKeys.PROMPT_KEEP,
             systemPrompt = prefs.getString(ConfigKeys.KEY_SYSTEM_PROMPT, "") ?: "",

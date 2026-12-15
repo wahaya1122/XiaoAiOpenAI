@@ -557,6 +557,67 @@ object HookLocator {
         return LocatedMethod(m, located.usedFallback, located.detail + ".resolveEngineId")
     }
 
+
+    fun locateVoiceSpeechStart(cl: ClassLoader): LocatedMethod? {
+        val intentCls = android.content.Intent::class.java
+        tryLoadClass(cl, "p31.p1")?.let { cls ->
+            try {
+                val m = cls.getDeclaredMethod("O", String::class.java, intentCls)
+                m.isAccessible = true
+                return LocatedMethod(m, false, "primary:p31.p1.O")
+            } catch (_: Throwable) {
+            }
+        }
+        getDexKit()?.let { dk ->
+            try {
+                val mData = dk.findMethod {
+                    matcher {
+                        usingStrings("start speech request by voice engineId=main")
+                        paramTypes("java.lang.String", "android.content.Intent")
+                    }
+                }.firstOrNull()
+                if (mData != null) {
+                    val m = mData.getMethodInstance(cl)
+                    m.isAccessible = true
+                    return LocatedMethod(m, true, "dexkit:${m.declaringClass.name}.${m.name}")
+                }
+            } catch (t: Throwable) {
+                ModuleLogger.w("DexKit", "locateVoiceSpeechStart error: ${t.message}")
+            }
+        }
+        return null
+    }
+
+    fun locateGetEngineMethod(cl: ClassLoader, engineManagerClass: Class<*>): LocatedMethod? {
+        try {
+            val m = engineManagerClass.getDeclaredMethod("m", String::class.java)
+            m.isAccessible = true
+            return LocatedMethod(m, false, "primary:${engineManagerClass.name}.m")
+        } catch (_: Throwable) {
+        }
+        getDexKit()?.let { dk ->
+            try {
+                val mData = dk.findMethod {
+                    matcher {
+                        declaredClass(engineManagerClass.name)
+                        paramTypes("java.lang.String")
+                        invokeMethods {
+                            add { name = "createOrGetEngine" }
+                        }
+                    }
+                }.firstOrNull()
+                if (mData != null) {
+                    val m = mData.getMethodInstance(cl)
+                    m.isAccessible = true
+                    return LocatedMethod(m, true, "dexkit:${m.declaringClass.name}.${m.name}")
+                }
+            } catch (t: Throwable) {
+                ModuleLogger.w("DexKit", "locateGetEngineMethod error: ${t.message}")
+            }
+        }
+        return null
+    }
+
     fun locateVoiceSettingFragment(cl: ClassLoader): LocatedMethod? {
         val cls = tryLoadClass(cl, "com.xiaomi.voiceassistant.settings.mvi.MiuiVoiceSettingFragment")
             ?: run {

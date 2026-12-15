@@ -12,6 +12,7 @@ object ConfigKeys {
     const val KEY_ENABLED = "enabled"
     const val KEY_LOGGING_ENABLED = "logging_enabled"
     const val KEY_DEBUG_TOAST = "debug_toast"
+    const val KEY_HOOK_VOICE_OVERLAY = "hook_voice_overlay"
 
     // System Prompt
     const val KEY_SYSTEM_PROMPT_MODE = "system_prompt_mode" // keep, append, prepend, replace
@@ -86,6 +87,7 @@ data class ModuleConfig(
     val enabled: Boolean = true,
     val loggingEnabled: Boolean = true,
     val debugToast: Boolean = false,
+    val hookVoiceOverlay: Boolean = true,
     val systemPromptMode: String = ConfigKeys.PROMPT_KEEP,
     val systemPrompt: String = "",
     val expert: ModeModelConfig = ModeModelConfig(
