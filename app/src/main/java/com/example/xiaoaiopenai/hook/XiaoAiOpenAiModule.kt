@@ -184,7 +184,23 @@ class XiaoAiOpenAiModule : XposedModule() {
         if (findPref.invoke(screen, PREF_KEY_SETTINGS_BRIDGE) != null) return
 
         val reqCtx = fragment.javaClass.getMethod("requireContext").invoke(fragment) as Context
-        val targetGroup = findPref.invoke(screen, "tools_and_extensions_category") ?: screen
+
+        fun isPrefVisible(p: Any?): Boolean {
+            if (p == null) return false
+            return try {
+                (p.javaClass.getMethod("isVisible").invoke(p) as? Boolean) ?: true
+            } catch (_: Throwable) {
+                true
+            }
+        }
+
+        val toolsCat = findPref.invoke(screen, "tools_and_extensions_category")
+        val feedbackCat = findPref.invoke(screen, "feedback_and_other_category")
+        val targetGroup = when {
+            isPrefVisible(toolsCat) -> toolsCat!!
+            isPrefVisible(feedbackCat) -> feedbackCat!!
+            else -> screen
+        }
 
         val pref = try {
             val styleCls = Class.forName(
@@ -204,26 +220,40 @@ class XiaoAiOpenAiModule : XposedModule() {
             .invoke(pref, "第三方 API 桥接 (OpenAI / Anthropic)")
         pref.javaClass.getMethod("setSummary", CharSequence::class.java)
             .invoke(pref, if (cfg.enabled) "自定义 API 已开启 · 点击配置模型与开关" else "当前使用官方模型 · 点击配置")
-
-        val listenerCls = Class.forName("androidx.preference.Preference\$OnPreferenceClickListener", false, cl)
-        val listener = Proxy.newProxyInstance(cl, arrayOf(listenerCls)) { _, method, _ ->
-            if (method.name == "onPreferenceClick") {
-                try {
-                    val intent = Intent().apply {
-                        setClassName(MODULE_PKG, "$MODULE_PKG.ui.MainActivity")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    reqCtx.startActivity(intent)
-                } catch (t: Throwable) {
-                    ModuleLogger.e("SettingsUI", "Failed to open module UI", t)
-                    showToast("无法打开模块设置界面，请从桌面图标打开")
-                }
-                true
-            } else {
-                false
-            }
+        try {
+            pref.javaClass.getMethod("setOrder", Int::class.javaPrimitiveType).invoke(pref, 0)
+            pref.javaClass.getMethod("setVisible", Boolean::class.javaPrimitiveType).invoke(pref, true)
+        } catch (_: Throwable) {
         }
-        pref.javaClass.getMethod("setOnPreferenceClickListener", listenerCls).invoke(pref, listener)
+        try {
+            pref.javaClass.getMethod("setShowRightArrow", Boolean::class.javaPrimitiveType).invoke(pref, true)
+        } catch (_: Throwable) {
+        }
+
+        val setClickMethod = pref.javaClass.methods.firstOrNull {
+            it.name == "setOnPreferenceClickListener" && it.parameterCount == 1
+        }
+        if (setClickMethod != null) {
+            val listenerCls = setClickMethod.parameterTypes[0]
+            val listener = Proxy.newProxyInstance(cl, arrayOf(listenerCls)) { _, method, _ ->
+                if (method.name == "onPreferenceClick") {
+                    try {
+                        val intent = Intent().apply {
+                            setClassName(MODULE_PKG, "$MODULE_PKG.ui.MainActivity")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        reqCtx.startActivity(intent)
+                    } catch (t: Throwable) {
+                        ModuleLogger.e("SettingsUI", "Failed to open module UI", t)
+                        showToast("无法打开模块设置界面，请从桌面图标打开")
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            setClickMethod.invoke(pref, listener)
+        }
 
         val prefBaseCls = Class.forName("androidx.preference.Preference", false, cl)
         targetGroup.javaClass.getMethod("addPreference", prefBaseCls).invoke(targetGroup, pref)

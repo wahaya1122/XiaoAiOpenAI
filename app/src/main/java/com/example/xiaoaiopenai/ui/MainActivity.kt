@@ -17,8 +17,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -142,7 +140,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MainScreen(
     xposedConnected: Boolean,
@@ -310,7 +307,7 @@ private fun MainScreen(
                         }
 
                         if (hostStatus.hooks.isNotEmpty()) {
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(2.dp))
                             hostStatus.hooks.forEach { h ->
                                 val badgeColor = when (h.state) {
                                     "OK" -> Color(0xFF2E7D32)
@@ -339,12 +336,11 @@ private fun MainScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(
-                                text = "刷新检测状态",
-                                onClick = { queryHostStatus() }
-                            )
-                        }
+                        TextButton(
+                            text = "刷新检测状态",
+                            onClick = { queryHostStatus() },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -382,22 +378,35 @@ private fun MainScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OptionChip("保留官方", systemPromptMode == ConfigKeys.PROMPT_KEEP) { systemPromptMode = ConfigKeys.PROMPT_KEEP }
-                            OptionChip("追加到末尾", systemPromptMode == ConfigKeys.PROMPT_APPEND) { systemPromptMode = ConfigKeys.PROMPT_APPEND }
-                            OptionChip("前置到开头", systemPromptMode == ConfigKeys.PROMPT_PREPEND) { systemPromptMode = ConfigKeys.PROMPT_PREPEND }
-                            OptionChip("完全替换", systemPromptMode == ConfigKeys.PROMPT_REPLACE) { systemPromptMode = ConfigKeys.PROMPT_REPLACE }
+                            OptionChip("保留官方", systemPromptMode == ConfigKeys.PROMPT_KEEP, Modifier.weight(1f)) {
+                                systemPromptMode = ConfigKeys.PROMPT_KEEP
+                            }
+                            OptionChip("追加到末尾", systemPromptMode == ConfigKeys.PROMPT_APPEND, Modifier.weight(1f)) {
+                                systemPromptMode = ConfigKeys.PROMPT_APPEND
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OptionChip("前置到开头", systemPromptMode == ConfigKeys.PROMPT_PREPEND, Modifier.weight(1f)) {
+                                systemPromptMode = ConfigKeys.PROMPT_PREPEND
+                            }
+                            OptionChip("完全替换", systemPromptMode == ConfigKeys.PROMPT_REPLACE, Modifier.weight(1f)) {
+                                systemPromptMode = ConfigKeys.PROMPT_REPLACE
+                            }
                         }
                         if (systemPromptMode != ConfigKeys.PROMPT_KEEP) {
                             TextField(
                                 value = systemPrompt,
                                 onValueChange = { systemPrompt = it },
-                                label = "自定义系统提示词",
+                                label = "系统提示词内容",
                                 maxLines = 6,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -414,22 +423,38 @@ private fun MainScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OptionChip("自动 (Auto)", selectedTab == "AUTO") { selectedTab = "AUTO" }
-                            OptionChip("专家 (Expert)", selectedTab == "EXPERT") { selectedTab = "EXPERT" }
-                            OptionChip("快速 (Quick)", selectedTab == "QUICK") { selectedTab = "QUICK" }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OptionChip("自动", selectedTab == "AUTO", Modifier.weight(1f)) { selectedTab = "AUTO" }
+                            OptionChip("专家", selectedTab == "EXPERT", Modifier.weight(1f)) { selectedTab = "EXPERT" }
+                            OptionChip("快速", selectedTab == "QUICK", Modifier.weight(1f)) { selectedTab = "QUICK" }
                         }
 
                         if (selectedTab == "AUTO") {
                             Text("自动模式路由策略", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OptionChip("使用官方模型", autoStrategy == ConfigKeys.AUTO_OFFICIAL) { autoStrategy = ConfigKeys.AUTO_OFFICIAL }
-                                OptionChip("跟随快速模式", autoStrategy == ConfigKeys.AUTO_FOLLOW_QUICK) { autoStrategy = ConfigKeys.AUTO_FOLLOW_QUICK }
-                                OptionChip("跟随专家模式", autoStrategy == ConfigKeys.AUTO_FOLLOW_EXPERT) { autoStrategy = ConfigKeys.AUTO_FOLLOW_EXPERT }
-                                OptionChip("独立自定义", autoStrategy == ConfigKeys.AUTO_CUSTOM) { autoStrategy = ConfigKeys.AUTO_CUSTOM }
+                                OptionChip("使用官方模型", autoStrategy == ConfigKeys.AUTO_OFFICIAL, Modifier.weight(1f)) {
+                                    autoStrategy = ConfigKeys.AUTO_OFFICIAL
+                                }
+                                OptionChip("跟随快速模式", autoStrategy == ConfigKeys.AUTO_FOLLOW_QUICK, Modifier.weight(1f)) {
+                                    autoStrategy = ConfigKeys.AUTO_FOLLOW_QUICK
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OptionChip("跟随专家模式", autoStrategy == ConfigKeys.AUTO_FOLLOW_EXPERT, Modifier.weight(1f)) {
+                                    autoStrategy = ConfigKeys.AUTO_FOLLOW_EXPERT
+                                }
+                                OptionChip("独立自定义", autoStrategy == ConfigKeys.AUTO_CUSTOM, Modifier.weight(1f)) {
+                                    autoStrategy = ConfigKeys.AUTO_CUSTOM
+                                }
                             }
                         }
 
@@ -452,8 +477,8 @@ private fun MainScreen(
                             Text(
                                 text = when (autoStrategy) {
                                     ConfigKeys.AUTO_OFFICIAL -> "当前自动模式将直接使用超级小爱官方大模型。"
-                                    ConfigKeys.AUTO_FOLLOW_QUICK -> "当前自动模式将复用「快速 (Quick)」的协议、模型与思考强度。"
-                                    else -> "当前自动模式将复用「专家 (Expert)」的协议、模型与思考强度。"
+                                    ConfigKeys.AUTO_FOLLOW_QUICK -> "当前自动模式将复用「快速」模式的协议、模型与思考强度。"
+                                    else -> "当前自动模式将复用「专家」模式的协议、模型与思考强度。"
                                 },
                                 fontSize = 13.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceSecondary
@@ -466,33 +491,40 @@ private fun MainScreen(
                                 onCheckedChange = { updateDraft(activeDraft.copy(enabled = it)) }
                             )
 
-                            Text("API 协议（使用小爱内置兼容引擎）", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Text("API 协议（内置兼容引擎）", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OptionChip("OpenAI Chat", activeDraft.provider == ConfigKeys.PROVIDER_OPENAI) {
+                                OptionChip("OpenAI", activeDraft.provider == ConfigKeys.PROVIDER_OPENAI, Modifier.weight(1f)) {
                                     val newUrl = if (activeDraft.baseUrl == ConfigKeys.DEFAULT_ANTHROPIC_URL) ConfigKeys.DEFAULT_OPENAI_URL else activeDraft.baseUrl
                                     updateDraft(activeDraft.copy(provider = ConfigKeys.PROVIDER_OPENAI, baseUrl = newUrl))
                                 }
-                                OptionChip("OpenAI Responses", activeDraft.provider == ConfigKeys.PROVIDER_OPENAI_RESPONSES) {
+                                OptionChip("Responses", activeDraft.provider == ConfigKeys.PROVIDER_OPENAI_RESPONSES, Modifier.weight(1f)) {
                                     val newUrl = if (activeDraft.baseUrl == ConfigKeys.DEFAULT_ANTHROPIC_URL) ConfigKeys.DEFAULT_OPENAI_URL else activeDraft.baseUrl
                                     updateDraft(activeDraft.copy(provider = ConfigKeys.PROVIDER_OPENAI_RESPONSES, baseUrl = newUrl))
                                 }
-                                OptionChip("Anthropic", activeDraft.provider == ConfigKeys.PROVIDER_ANTHROPIC) {
+                                OptionChip("Anthropic", activeDraft.provider == ConfigKeys.PROVIDER_ANTHROPIC, Modifier.weight(1f)) {
                                     val newUrl = if (activeDraft.baseUrl == ConfigKeys.DEFAULT_OPENAI_URL) ConfigKeys.DEFAULT_ANTHROPIC_URL else activeDraft.baseUrl
                                     val newModel = if (activeDraft.model == ConfigKeys.DEFAULT_MODEL) ConfigKeys.DEFAULT_ANTHROPIC_MODEL else activeDraft.model
                                     updateDraft(activeDraft.copy(provider = ConfigKeys.PROVIDER_ANTHROPIC, baseUrl = newUrl, model = newModel))
                                 }
                             }
 
-                            TextField(
-                                value = activeDraft.baseUrl,
-                                onValueChange = { updateDraft(activeDraft.copy(baseUrl = it)) },
-                                label = "Base URL（如 https://api.openai.com/v1 或 https://api.anthropic.com/v1）",
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextField(
+                                    value = activeDraft.baseUrl,
+                                    onValueChange = { updateDraft(activeDraft.copy(baseUrl = it)) },
+                                    label = "Base URL",
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    text = "OpenAI 示例: https://api.openai.com/v1 · Anthropic 示例: https://api.anthropic.com/v1",
+                                    fontSize = 11.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceSecondary
+                                )
+                            }
 
                             TextField(
                                 value = activeDraft.apiKey,
@@ -502,23 +534,38 @@ private fun MainScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
 
-                            TextField(
-                                value = activeDraft.model,
-                                onValueChange = { updateDraft(activeDraft.copy(model = it)) },
-                                label = "模型名称（如 gpt-4o / claude-sonnet-4-20250514 / deepseek-reasoner）",
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextField(
+                                    value = activeDraft.model,
+                                    onValueChange = { updateDraft(activeDraft.copy(model = it)) },
+                                    label = "模型名称",
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    text = "如 gpt-4o / claude-sonnet-4-20250514 / deepseek-reasoner",
+                                    fontSize = 11.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceSecondary
+                                )
+                            }
 
                             Text("思考强度", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OptionChip("关闭", activeDraft.thinking == ConfigKeys.THINKING_OFF) { updateDraft(activeDraft.copy(thinking = ConfigKeys.THINKING_OFF)) }
-                                OptionChip("低 (Low)", activeDraft.thinking == ConfigKeys.THINKING_LOW) { updateDraft(activeDraft.copy(thinking = ConfigKeys.THINKING_LOW)) }
-                                OptionChip("中 (Medium)", activeDraft.thinking == ConfigKeys.THINKING_MEDIUM) { updateDraft(activeDraft.copy(thinking = ConfigKeys.THINKING_MEDIUM)) }
-                                OptionChip("高 (High)", activeDraft.thinking == ConfigKeys.THINKING_HIGH) { updateDraft(activeDraft.copy(thinking = ConfigKeys.THINKING_HIGH)) }
+                                OptionChip("关闭", activeDraft.thinking == ConfigKeys.THINKING_OFF, Modifier.weight(1f)) {
+                                    updateDraft(activeDraft.copy(thinking = ConfigKeys.THINKING_OFF))
+                                }
+                                OptionChip("低", activeDraft.thinking == ConfigKeys.THINKING_LOW, Modifier.weight(1f)) {
+                                    updateDraft(activeDraft.copy(thinking = ConfigKeys.THINKING_LOW))
+                                }
+                                OptionChip("中", activeDraft.thinking == ConfigKeys.THINKING_MEDIUM, Modifier.weight(1f)) {
+                                    updateDraft(activeDraft.copy(thinking = ConfigKeys.THINKING_MEDIUM))
+                                }
+                                OptionChip("高", activeDraft.thinking == ConfigKeys.THINKING_HIGH, Modifier.weight(1f)) {
+                                    updateDraft(activeDraft.copy(thinking = ConfigKeys.THINKING_HIGH))
+                                }
                             }
 
                             TextField(
@@ -535,8 +582,9 @@ private fun MainScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 TextButton(
-                                    text = if (isTesting) "测试中..." else "测试当前配置连通性",
+                                    text = if (isTesting) "测试中..." else "测试连通性",
                                     enabled = !isTesting,
+                                    modifier = Modifier.weight(1f),
                                     onClick = {
                                         isTesting = true
                                         testResultText = null
@@ -559,6 +607,7 @@ private fun MainScreen(
                                 )
                                 TextButton(
                                     text = "保存全部配置",
+                                    modifier = Modifier.weight(1f),
                                     onClick = { saveAll() }
                                 )
                             }
@@ -583,10 +632,14 @@ private fun MainScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(text = "刷新日志", onClick = { queryHostStatus() })
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TextButton(text = "刷新", modifier = Modifier.weight(1f), onClick = { queryHostStatus() })
                             TextButton(
-                                text = "复制日志",
+                                text = "复制",
+                                modifier = Modifier.weight(1f),
                                 onClick = {
                                     val text = hostStatus.logs.joinToString("\n").ifBlank { "暂无日志" }
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -596,6 +649,7 @@ private fun MainScreen(
                             )
                             TextButton(
                                 text = "清空",
+                                modifier = Modifier.weight(1f),
                                 onClick = {
                                     clearHostLogs()
                                     Toast.makeText(context, "已发送清空指令", Toast.LENGTH_SHORT).show()
@@ -613,7 +667,7 @@ private fun MainScreen(
                                 .padding(10.dp)
                         ) {
                             val logBody = if (hostStatus.logs.isEmpty()) {
-                                "暂无宿主日志。请确保已在 LSPosed 中勾选「超级小爱」并重启超级小爱进程，然后点击「刷新日志」。"
+                                "暂无宿主日志。请确保已在 LSPosed 中勾选「超级小爱」并重启超级小爱进程，然后点击「刷新」。"
                             } else {
                                 hostStatus.logs.takeLast(80).joinToString("\n")
                             }
@@ -648,10 +702,17 @@ private fun StatusRow(label: String, value: String, ok: Boolean) {
 }
 
 @Composable
-private fun OptionChip(text: String, selected: Boolean, onClick: () -> Unit) {
+private fun OptionChip(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     TextButton(
         text = text,
         onClick = onClick,
+        modifier = modifier,
+        insideMargin = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
         colors = if (selected) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors()
     )
 }
