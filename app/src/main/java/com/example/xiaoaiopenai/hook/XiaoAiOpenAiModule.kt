@@ -46,7 +46,7 @@ class XiaoAiOpenAiModule : XposedModule() {
         val cfg = loadConfig()
         ModuleLogger.loggingEnabled = cfg.loggingEnabled
         if (cfg.debugToast) {
-            showToast("XiaoAiOpenAI v2.0.0 已加载")
+            showToast("XiaoAiOpenAI v2.0.1 已加载")
         }
 
         hookApplicationLifecycle(cl)
@@ -194,9 +194,30 @@ class XiaoAiOpenAiModule : XposedModule() {
             }
         }
 
+        val prefCatCls = try {
+            Class.forName("androidx.preference.PreferenceCategory", false, cl)
+        } catch (_: Throwable) {
+            null
+        }
+        var firstVisibleCat: Any? = null
+        if (prefCatCls != null) {
+            try {
+                val count = screen.javaClass.getMethod("getPreferenceCount").invoke(screen) as Int
+                val getPref = screen.javaClass.getMethod("getPreference", Int::class.javaPrimitiveType)
+                for (i in 0 until count) {
+                    val child = getPref.invoke(screen, i)
+                    if (child != null && prefCatCls.isInstance(child) && isPrefVisible(child)) {
+                        firstVisibleCat = child
+                        break
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
         val toolsCat = findPref.invoke(screen, "tools_and_extensions_category")
         val feedbackCat = findPref.invoke(screen, "feedback_and_other_category")
         val targetGroup = when {
+            firstVisibleCat != null -> firstVisibleCat
             isPrefVisible(toolsCat) -> toolsCat!!
             isPrefVisible(feedbackCat) -> feedbackCat!!
             else -> screen

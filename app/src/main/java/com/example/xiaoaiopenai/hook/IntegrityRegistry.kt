@@ -24,7 +24,7 @@ object IntegrityRegistry {
     private val records = ConcurrentHashMap<String, HookRecord>()
 
     @Volatile
-    var moduleVersion: String = "2.0.0"
+    var moduleVersion: String = "2.0.1"
 
     @Volatile
     var hostPackageVersion: String = "unknown"
