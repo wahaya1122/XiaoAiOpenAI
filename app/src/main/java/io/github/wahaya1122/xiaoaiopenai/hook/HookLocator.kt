@@ -588,6 +588,71 @@ object HookLocator {
         return null
     }
 
+    fun locateVoiceAsrCallback(cl: ClassLoader, engineManagerClass: Class<*>): LocatedMethod? {
+        val asrResultCls = tryLoadClass(cl, "t51.b")
+        if (asrResultCls != null) {
+            tryLoadClass(cl, "${engineManagerClass.name}\$a")?.let { innerCls ->
+                try {
+                    val m = innerCls.getDeclaredMethod("onResults", asrResultCls)
+                    m.isAccessible = true
+                    return LocatedMethod(m, false, "primary:${innerCls.name}.onResults")
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        getDexKit()?.let { dk ->
+            try {
+                val mData = dk.findMethod {
+                    matcher {
+                        declaredClass {
+                            className("${engineManagerClass.name}\$")
+                            usingStrings("fullDuplexVadStart, requestId:")
+                        }
+                        name = "onResults"
+                        paramCount = 1
+                    }
+                }.firstOrNull()
+                if (mData != null) {
+                    val m = mData.getMethodInstance(cl)
+                    m.isAccessible = true
+                    return LocatedMethod(m, true, "dexkit:${m.declaringClass.name}.${m.name}")
+                }
+            } catch (t: Throwable) {
+                ModuleLogger.w("DexKit", "locateVoiceAsrCallback error: ${t.message}")
+            }
+        }
+        return null
+    }
+
+    fun locateTextQueryStart(cl: ClassLoader, engineManagerClass: Class<*>): LocatedMethod? {
+        val intentCls = android.content.Intent::class.java
+        try {
+            val m = engineManagerClass.getDeclaredMethod("Q", intentCls, List::class.java)
+            m.isAccessible = true
+            return LocatedMethod(m, false, "primary:${engineManagerClass.name}.Q")
+        } catch (_: Throwable) {
+        }
+        getDexKit()?.let { dk ->
+            try {
+                val mData = dk.findMethod {
+                    matcher {
+                        declaredClass(engineManagerClass.name)
+                        usingStrings("startSpeechRecognizeWithoutVoice route resolved engineId=")
+                        paramTypes("android.content.Intent", "java.util.List")
+                    }
+                }.firstOrNull()
+                if (mData != null) {
+                    val m = mData.getMethodInstance(cl)
+                    m.isAccessible = true
+                    return LocatedMethod(m, true, "dexkit:${m.declaringClass.name}.${m.name}")
+                }
+            } catch (t: Throwable) {
+                ModuleLogger.w("DexKit", "locateTextQueryStart error: ${t.message}")
+            }
+        }
+        return null
+    }
+
     fun locateGetEngineMethod(cl: ClassLoader, engineManagerClass: Class<*>): LocatedMethod? {
         try {
             val m = engineManagerClass.getDeclaredMethod("m", String::class.java)

@@ -40,6 +40,17 @@ class XiaoAiOpenAiModule : XposedModule() {
 
         @Volatile
         private var pendingVoiceUntilMs: Long = 0L
+
+        @Volatile
+        private var pendingVoiceAsrUntilMs: Long = 0L
+
+        @Volatile
+        private var lastVoiceIntent: Intent? = null
+
+        @Volatile
+        private var lastEngineManager: Any? = null
+
+        private val hookedMainStartSpeech = AtomicBoolean(false)
     }
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
@@ -404,22 +415,32 @@ class XiaoAiOpenAiModule : XposedModule() {
             )
             return
         }
-        val getEngine = HookLocator.locateGetEngineMethod(cl, voiceStart.method.declaringClass)
-        if (getEngine == null) {
+        val engineMgrCls = voiceStart.method.declaringClass
+        val getEngine = HookLocator.locateGetEngineMethod(cl, engineMgrCls)
+        val asrCallback = HookLocator.locateVoiceAsrCallback(cl, engineMgrCls)
+        val textQueryStart = HookLocator.locateTextQueryStart(cl, engineMgrCls)
+
+        if (getEngine == null || asrCallback == null || textQueryStart == null) {
             IntegrityRegistry.record(
                 "10_voice_overlay",
                 "长按电源键 / 语音浮层路由",
-                "p31.p1.m",
+                "p31.p1.O/m/onResults/Q",
                 HookState.FAILED,
-                "未定位到引擎获取方法"
+                "语音 ASR 桥接方法定位不完整"
             )
             return
         }
+
         try {
+            // 1. Intercept p31.p1.O(str, intent): keep main ASR audio pipeline, force startSpeech -> startAsr
             hook(voiceStart.method).intercept { chain ->
                 val cfg = loadConfig()
                 val mode = getCurrentAiModeName()
-                if (cfg.resolveForVoice(mode) != null) {
+                val intent = chain.getArg(1) as? Intent
+                if (intent != null && cfg.resolveForVoice(mode) != null) {
+                    lastVoiceIntent = Intent(intent)
+                    lastEngineManager = chain.thisObject
+                    pendingVoiceAsrUntilMs = System.currentTimeMillis() + 30_000L
                     isInVoiceOverlay.set(true)
                     try {
                         return@intercept chain.proceed()
@@ -429,24 +450,78 @@ class XiaoAiOpenAiModule : XposedModule() {
                 }
                 chain.proceed()
             }
+
+            // 2. Lazily hook main engine's startSpeech(requestInfo) to call startAsr(requestInfo) during voice overlay
             hook(getEngine.method).intercept { chain ->
-                if (isInVoiceOverlay.get() == true && chain.getArg(0) == "main") {
-                    val miclawEngine = chain.proceed(arrayOf("miclaw_v2"))
-                    if (miclawEngine != null) {
-                        pendingVoiceUntilMs = System.currentTimeMillis() + 30_000L
-                        ModuleLogger.i("VoiceRoute", "Overlay voice route: main -> miclaw_v2")
-                        return@intercept miclawEngine
+                val engine = chain.proceed()
+                if (isInVoiceOverlay.get() == true && chain.getArg(0) == "main" && engine != null) {
+                    if (hookedMainStartSpeech.compareAndSet(false, true)) {
+                        try {
+                            val startSpeechMethod = engine.javaClass.methods.firstOrNull {
+                                it.name == "startSpeech" && it.parameterCount == 1
+                            }
+                            val startAsrMethod = engine.javaClass.methods.firstOrNull {
+                                it.name == "startAsr" && it.parameterCount == 1
+                            }
+                            if (startSpeechMethod != null && startAsrMethod != null) {
+                                hook(startSpeechMethod).intercept { spChain ->
+                                    if (isInVoiceOverlay.get() == true) {
+                                        ModuleLogger.i("VoiceRoute", "Switching main startSpeech -> startAsr (ASR only)")
+                                        return@intercept startAsrMethod.invoke(spChain.thisObject, spChain.getArg(0))
+                                    }
+                                    spChain.proceed()
+                                }
+                            }
+                        } catch (t: Throwable) {
+                            ModuleLogger.e("VoiceRoute", "Failed hooking main startSpeech", t)
+                        }
                     }
-                    ModuleLogger.w("VoiceRoute", "miclaw_v2 engine unavailable, fallback to main")
                 }
-                chain.proceed()
+                engine
             }
+
+            // 3. When main ASR finishes onResults(bVar), forward recognized text to miclaw_v2 via Q(intent, null)
+            hook(asrCallback.method).intercept { chain ->
+                val bVar = chain.getArg(0)
+                val res = chain.proceed()
+                if (bVar != null && System.currentTimeMillis() <= pendingVoiceAsrUntilMs) {
+                    val query = try {
+                        bVar.javaClass.getMethod("getQuery").invoke(bVar) as? String
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (!query.isNullOrBlank()) {
+                        pendingVoiceAsrUntilMs = 0L
+                        val mgr = lastEngineManager
+                        val baseIntent = lastVoiceIntent
+                        if (mgr != null && baseIntent != null) {
+                            pendingVoiceUntilMs = System.currentTimeMillis() + 30_000L
+                            val textIntent = Intent(baseIntent).apply {
+                                putExtra("assist_query", query)
+                                putExtra("xiaoai_claw_agent_id", "miclaw_v2")
+                                removeExtra("engine_route_mode")
+                            }
+                            ModuleLogger.i("VoiceRoute", "ASR final -> miclaw_v2 text query (len=${query.length})")
+                            mainHandler.post {
+                                try {
+                                    textQueryStart.method.invoke(mgr, textIntent, null)
+                                } catch (t: Throwable) {
+                                    ModuleLogger.e("VoiceRoute", "Failed dispatching voice query to miclaw_v2", t)
+                                }
+                            }
+                        }
+                    }
+                }
+                res
+            }
+
+            val anyFallback = voiceStart.usedFallback || getEngine.usedFallback || asrCallback.usedFallback || textQueryStart.usedFallback
             IntegrityRegistry.record(
                 "10_voice_overlay",
                 "长按电源键 / 语音浮层路由",
-                "${voiceStart.detail} + ${getEngine.detail}",
-                if (voiceStart.usedFallback || getEngine.usedFallback) HookState.FALLBACK else HookState.OK,
-                "语音唤醒与长按电源键浮层已接入内置兼容引擎"
+                "${voiceStart.detail} -> ${asrCallback.detail}",
+                if (anyFallback) HookState.FALLBACK else HookState.OK,
+                "主引擎 ASR 拾音 + miclaw_v2 多协议模型回答"
             )
         } catch (t: Throwable) {
             ModuleLogger.e("VoiceRoute", "Failed to hook voice overlay", t)
