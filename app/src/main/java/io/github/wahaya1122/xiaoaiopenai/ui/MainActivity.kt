@@ -76,6 +76,7 @@ private data class HookStatusUi(
 private data class HostStatusUi(
     val connected: Boolean = false,
     val hostVersion: String = "未连接（请先唤醒一次超级小爱）",
+    val dexKitStatus: String = "待命",
     val lastAiMode: String = "-",
     val lastProvider: String = "-",
     val lastModel: String = "-",
@@ -296,6 +297,9 @@ private fun MainScreen(
                         StatusRow("LSPosed 服务", if (xposedConnected) "已连接 · $frameworkInfo" else frameworkInfo, xposedConnected)
                         StatusRow("RemotePrefs 通道", if (usingRemotePrefs) "正常（宿主可直接读取）" else "降级为本地存储", usingRemotePrefs)
                         StatusRow("宿主通信与版本", if (hostStatus.connected) "已连接 · ${hostStatus.hostVersion}" else hostStatus.hostVersion, hostStatus.connected)
+                        if (hostStatus.connected) {
+                            StatusRow("DexKit 兼容引擎", hostStatus.dexKitStatus, !hostStatus.dexKitStatus.contains("失败"))
+                        }
 
                         if (hostStatus.lastRequestTime > 0L) {
                             val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(hostStatus.lastRequestTime))
@@ -748,6 +752,7 @@ private fun parseHostStatus(raw: String): HostStatusUi {
         HostStatusUi(
             connected = true,
             hostVersion = root.optString("hostVersion", "unknown"),
+            dexKitStatus = root.optString("dexKitStatus", "待命（主路径优先）"),
             lastAiMode = root.optString("lastAiMode", "-"),
             lastProvider = root.optString("lastProvider", "-"),
             lastModel = root.optString("lastModel", "-"),

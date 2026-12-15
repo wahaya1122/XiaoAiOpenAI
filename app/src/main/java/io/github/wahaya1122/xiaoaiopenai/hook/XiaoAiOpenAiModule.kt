@@ -46,13 +46,18 @@ class XiaoAiOpenAiModule : XposedModule() {
         val cfg = loadConfig()
         ModuleLogger.loggingEnabled = cfg.loggingEnabled
         if (cfg.debugToast) {
-            showToast("XiaoAiOpenAI v2.0.1 已加载")
+            showToast("XiaoAiOpenAI v2.1.0 已加载")
         }
 
-        hookApplicationLifecycle(cl)
-        hookVoiceSettingsEntry(cl)
-        hookModeRouting(cl)
-        hookBuiltInLlmPipeline(cl)
+        HookLocator.initSession(param.applicationInfo?.sourceDir)
+        try {
+            hookApplicationLifecycle(cl)
+            hookVoiceSettingsEntry(cl)
+            hookModeRouting(cl)
+            hookBuiltInLlmPipeline(cl)
+        } finally {
+            HookLocator.closeSession()
+        }
     }
 
     private fun hookApplicationLifecycle(cl: ClassLoader) {
@@ -509,19 +514,14 @@ class XiaoAiOpenAiModule : XposedModule() {
         clsLlmConfig: Class<*>,
         clsProviderCompat: Class<*>
     ) {
-        val u92kClass = try {
-            Class.forName("u92.k", false, cl)
-        } catch (_: Throwable) {
-            null
-        }
-        val u92wClass = try {
-            Class.forName("u92.w", false, cl)
-        } catch (_: Throwable) {
-            null
-        }
-
         // 1. OpenAI Chat Completions (qm.i.r)
         val openAiThinking = HookLocator.locateOpenAiClientThinking(cl, clsLlmConfig, clsProviderCompat)
+        val respThinking = HookLocator.locateResponsesClientThinking(cl, clsLlmConfig, clsProviderCompat)
+        val inferredBuilder = openAiThinking?.method?.parameterTypes?.getOrNull(0)
+            ?: respThinking?.method?.parameterTypes?.getOrNull(0)
+        val jsonClasses = HookLocator.locateJsonBuilderClasses(cl, inferredBuilder)
+        val u92wClass = jsonClasses?.builderClass
+        val u92kClass = jsonClasses?.helperClass
         if (openAiThinking != null && u92kClass != null) {
             try {
                 val putStr = u92kClass.getMethod("put", u92wClass, String::class.java, String::class.java)
@@ -563,7 +563,6 @@ class XiaoAiOpenAiModule : XposedModule() {
         }
 
         // 2. OpenAI Responses API (qm.j.G)
-        val respThinking = HookLocator.locateResponsesClientThinking(cl, clsLlmConfig, clsProviderCompat)
         if (respThinking != null && u92kClass != null && u92wClass != null) {
             try {
                 val putStr = u92kClass.getMethod("put", u92wClass, String::class.java, String::class.java)

@@ -14,12 +14,25 @@ android {
         applicationId = "io.github.wahaya1122.xiaoaiopenai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 201
-        versionName = "2.0.1"
+        versionCode = 210
+        versionName = "2.1.0"
+    }
+
+    signingConfigs {
+        val storePath = System.getenv("RELEASE_STORE_FILE") ?: findProperty("RELEASE_STORE_FILE")?.toString()
+        if (!storePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(storePath)
+                storePassword = System.getenv("RELEASE_STORE_PASSWORD") ?: findProperty("RELEASE_STORE_PASSWORD")?.toString()
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: findProperty("RELEASE_KEY_ALIAS")?.toString()
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: findProperty("RELEASE_KEY_PASSWORD")?.toString()
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -72,4 +85,5 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.4")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.luckypray:dexkit:2.2.0")
 }
