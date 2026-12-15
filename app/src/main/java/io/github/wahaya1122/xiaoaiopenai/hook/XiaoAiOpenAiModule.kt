@@ -37,6 +37,9 @@ class XiaoAiOpenAiModule : XposedModule() {
 
         @Volatile
         private var aiModeMethod: Method? = null
+
+        @Volatile
+        private var pendingVoiceUntilMs: Long = 0L
     }
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
@@ -416,7 +419,7 @@ class XiaoAiOpenAiModule : XposedModule() {
             hook(voiceStart.method).intercept { chain ->
                 val cfg = loadConfig()
                 val mode = getCurrentAiModeName()
-                if (cfg.hookVoiceOverlay && cfg.resolveForMode(mode) != null) {
+                if (cfg.resolveForVoice(mode) != null) {
                     isInVoiceOverlay.set(true)
                     try {
                         return@intercept chain.proceed()
@@ -430,6 +433,7 @@ class XiaoAiOpenAiModule : XposedModule() {
                 if (isInVoiceOverlay.get() == true && chain.getArg(0) == "main") {
                     val miclawEngine = chain.proceed(arrayOf("miclaw_v2"))
                     if (miclawEngine != null) {
+                        pendingVoiceUntilMs = System.currentTimeMillis() + 30_000L
                         ModuleLogger.i("VoiceRoute", "Overlay voice route: main -> miclaw_v2")
                         return@intercept miclawEngine
                     }
@@ -495,8 +499,13 @@ class XiaoAiOpenAiModule : XposedModule() {
             hook(dynLlmLocated.method).intercept { chain ->
                 val cfg = loadConfig()
                 ModuleLogger.loggingEnabled = cfg.loggingEnabled
-                val modeName = getCurrentAiModeName()
-                val modeCfg = cfg.resolveForMode(modeName)
+                val rawMode = getCurrentAiModeName()
+                val isVoiceRequest = System.currentTimeMillis() <= pendingVoiceUntilMs
+                if (isVoiceRequest) {
+                    pendingVoiceUntilMs = 0L
+                }
+                val modeName = if (isVoiceRequest) "VOICE" else rawMode
+                val modeCfg = if (isVoiceRequest) cfg.resolveForVoice(rawMode) else cfg.resolveForMode(rawMode)
 
                 if (modeCfg == null) {
                     IntegrityRegistry.lastAiMode = modeName
@@ -865,7 +874,10 @@ class XiaoAiOpenAiModule : XposedModule() {
             quick = readMode("quick", ConfigKeys.THINKING_OFF),
             autoStrategy = prefs.getString(ConfigKeys.KEY_AUTO_STRATEGY, ConfigKeys.AUTO_FOLLOW_EXPERT)
                 ?: ConfigKeys.AUTO_FOLLOW_EXPERT,
-            autoCustom = readMode("auto", ConfigKeys.THINKING_MEDIUM)
+            autoCustom = readMode("auto", ConfigKeys.THINKING_MEDIUM),
+            voiceStrategy = prefs.getString(ConfigKeys.KEY_VOICE_STRATEGY, ConfigKeys.VOICE_FOLLOW_CURRENT)
+                ?: ConfigKeys.VOICE_FOLLOW_CURRENT,
+            voiceCustom = readMode("voice", ConfigKeys.THINKING_OFF)
         )
     }
 

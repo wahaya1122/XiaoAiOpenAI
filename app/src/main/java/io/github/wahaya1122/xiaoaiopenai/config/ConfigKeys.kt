@@ -45,6 +45,16 @@ object ConfigKeys {
     const val KEY_AUTO_THINKING = "auto_thinking"
     const val KEY_AUTO_TEMP = "auto_temp"
 
+    // Voice Overlay Mode
+    const val KEY_VOICE_STRATEGY = "voice_strategy" // follow_current, official, follow_quick, follow_expert, custom
+    const val KEY_VOICE_ENABLED = "voice_enabled"
+    const val KEY_VOICE_PROVIDER = "voice_provider"
+    const val KEY_VOICE_BASE_URL = "voice_base_url"
+    const val KEY_VOICE_API_KEY = "voice_api_key"
+    const val KEY_VOICE_MODEL = "voice_model"
+    const val KEY_VOICE_THINKING = "voice_thinking"
+    const val KEY_VOICE_TEMP = "voice_temp"
+
     const val PROVIDER_OPENAI = "openai"
     const val PROVIDER_OPENAI_RESPONSES = "openai-responses"
     const val PROVIDER_ANTHROPIC = "anthropic"
@@ -63,6 +73,7 @@ object ConfigKeys {
     const val AUTO_FOLLOW_QUICK = "follow_quick"
     const val AUTO_FOLLOW_EXPERT = "follow_expert"
     const val AUTO_CUSTOM = "custom"
+    const val VOICE_FOLLOW_CURRENT = "follow_current"
 
     const val DEFAULT_OPENAI_URL = "https://api.openai.com/v1"
     const val DEFAULT_ANTHROPIC_URL = "https://api.anthropic.com"
@@ -117,8 +128,29 @@ data class ModuleConfig(
         model = ConfigKeys.DEFAULT_MODEL,
         thinking = ConfigKeys.THINKING_MEDIUM,
         temperature = 0.7
+    ),
+    val voiceStrategy: String = ConfigKeys.VOICE_FOLLOW_CURRENT,
+    val voiceCustom: ModeModelConfig = ModeModelConfig(
+        enabled = true,
+        provider = ConfigKeys.PROVIDER_OPENAI,
+        baseUrl = ConfigKeys.DEFAULT_OPENAI_URL,
+        apiKey = "",
+        model = ConfigKeys.DEFAULT_MODEL,
+        thinking = ConfigKeys.THINKING_OFF,
+        temperature = 0.7
     )
 ) {
+    fun resolveForVoice(currentModeName: String): ModeModelConfig? {
+        if (!enabled || !hookVoiceOverlay) return null
+        return when (voiceStrategy) {
+            ConfigKeys.AUTO_OFFICIAL -> null
+            ConfigKeys.AUTO_FOLLOW_QUICK -> quick.takeIf { it.isReady() }
+            ConfigKeys.AUTO_FOLLOW_EXPERT -> expert.takeIf { it.isReady() }
+            ConfigKeys.AUTO_CUSTOM -> voiceCustom.takeIf { it.isReady() }
+            else -> resolveForMode(currentModeName)
+        }
+    }
+
     fun resolveForMode(modeName: String): ModeModelConfig? {
         if (!enabled) return null
         return when (modeName) {

@@ -166,6 +166,9 @@ private fun MainScreen(
     var autoStrategy by remember(prefs) {
         mutableStateOf(prefs.getString(ConfigKeys.KEY_AUTO_STRATEGY, ConfigKeys.AUTO_FOLLOW_EXPERT) ?: ConfigKeys.AUTO_FOLLOW_EXPERT)
     }
+    var voiceStrategy by remember(prefs) {
+        mutableStateOf(prefs.getString(ConfigKeys.KEY_VOICE_STRATEGY, ConfigKeys.VOICE_FOLLOW_CURRENT) ?: ConfigKeys.VOICE_FOLLOW_CURRENT)
+    }
 
     fun loadDraft(prefix: String, defaultThinking: String): ModeDraft {
         val provider = prefs.getString("${prefix}_provider", ConfigKeys.PROVIDER_OPENAI) ?: ConfigKeys.PROVIDER_OPENAI
@@ -186,6 +189,7 @@ private fun MainScreen(
     var expertDraft by remember(prefs) { mutableStateOf(loadDraft("expert", ConfigKeys.THINKING_MEDIUM)) }
     var quickDraft by remember(prefs) { mutableStateOf(loadDraft("quick", ConfigKeys.THINKING_OFF)) }
     var autoDraft by remember(prefs) { mutableStateOf(loadDraft("auto", ConfigKeys.THINKING_MEDIUM)) }
+    var voiceDraft by remember(prefs) { mutableStateOf(loadDraft("voice", ConfigKeys.THINKING_OFF)) }
 
     var testResultText by remember { mutableStateOf<String?>(null) }
     var isTesting by remember { mutableStateOf(false) }
@@ -245,6 +249,7 @@ private fun MainScreen(
             putString(ConfigKeys.KEY_SYSTEM_PROMPT_MODE, systemPromptMode)
             putString(ConfigKeys.KEY_SYSTEM_PROMPT, systemPrompt)
             putString(ConfigKeys.KEY_AUTO_STRATEGY, autoStrategy)
+            putString(ConfigKeys.KEY_VOICE_STRATEGY, voiceStrategy)
 
             fun putDraft(prefix: String, d: ModeDraft) {
                 putBoolean("${prefix}_enabled", d.enabled)
@@ -258,6 +263,7 @@ private fun MainScreen(
             putDraft("expert", expertDraft)
             putDraft("quick", quickDraft)
             putDraft("auto", autoDraft)
+            putDraft("voice", voiceDraft)
             apply()
         }
         Toast.makeText(context, "配置已保存（实时生效）", Toast.LENGTH_SHORT).show()
@@ -429,7 +435,7 @@ private fun MainScreen(
 
             // 4. 自动 / 专家 / 快速 模式配置
             item {
-                SmallTitle("模式独立配置（自动 / 专家 / 快速）")
+                SmallTitle("模式独立配置（自动 / 专家 / 快速 / 语音）")
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -437,11 +443,46 @@ private fun MainScreen(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             OptionChip("自动", selectedTab == "AUTO", Modifier.weight(1f)) { selectedTab = "AUTO" }
                             OptionChip("专家", selectedTab == "EXPERT", Modifier.weight(1f)) { selectedTab = "EXPERT" }
                             OptionChip("快速", selectedTab == "QUICK", Modifier.weight(1f)) { selectedTab = "QUICK" }
+                            OptionChip("语音", selectedTab == "VOICE", Modifier.weight(1f)) { selectedTab = "VOICE" }
+                        }
+
+                        if (selectedTab == "VOICE") {
+                            Text("长按电源键 / 语音浮层策略", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OptionChip("跟随当前模式", voiceStrategy == ConfigKeys.VOICE_FOLLOW_CURRENT, Modifier.weight(1f)) {
+                                    voiceStrategy = ConfigKeys.VOICE_FOLLOW_CURRENT
+                                }
+                                OptionChip("使用官方模型", voiceStrategy == ConfigKeys.AUTO_OFFICIAL, Modifier.weight(1f)) {
+                                    voiceStrategy = ConfigKeys.AUTO_OFFICIAL
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OptionChip("跟随快速模式", voiceStrategy == ConfigKeys.AUTO_FOLLOW_QUICK, Modifier.weight(1f)) {
+                                    voiceStrategy = ConfigKeys.AUTO_FOLLOW_QUICK
+                                }
+                                OptionChip("跟随专家模式", voiceStrategy == ConfigKeys.AUTO_FOLLOW_EXPERT, Modifier.weight(1f)) {
+                                    voiceStrategy = ConfigKeys.AUTO_FOLLOW_EXPERT
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OptionChip("独立自定义语音模型", voiceStrategy == ConfigKeys.AUTO_CUSTOM, Modifier.weight(1f)) {
+                                    voiceStrategy = ConfigKeys.AUTO_CUSTOM
+                                }
+                            }
                         }
 
                         if (selectedTab == "AUTO") {
@@ -474,6 +515,7 @@ private fun MainScreen(
                             "EXPERT" -> expertDraft
                             "QUICK" -> quickDraft
                             "AUTO" -> if (autoStrategy == ConfigKeys.AUTO_CUSTOM) autoDraft else null
+                            "VOICE" -> if (voiceStrategy == ConfigKeys.AUTO_CUSTOM) voiceDraft else null
                             else -> expertDraft
                         }
 
@@ -482,15 +524,25 @@ private fun MainScreen(
                                 "EXPERT" -> expertDraft = updated
                                 "QUICK" -> quickDraft = updated
                                 "AUTO" -> autoDraft = updated
+                                "VOICE" -> voiceDraft = updated
                             }
                         }
 
                         if (activeDraft == null) {
                             Text(
-                                text = when (autoStrategy) {
-                                    ConfigKeys.AUTO_OFFICIAL -> "当前自动模式将直接使用超级小爱官方大模型。"
-                                    ConfigKeys.AUTO_FOLLOW_QUICK -> "当前自动模式将复用「快速」模式的协议、模型与思考强度。"
-                                    else -> "当前自动模式将复用「专家」模式的协议、模型与思考强度。"
+                                text = if (selectedTab == "VOICE") {
+                                    when (voiceStrategy) {
+                                        ConfigKeys.AUTO_OFFICIAL -> "当前语音浮层将直接使用超级小爱官方语音助手。"
+                                        ConfigKeys.AUTO_FOLLOW_QUICK -> "当前语音浮层将复用「快速」模式的协议、模型与思考强度。"
+                                        ConfigKeys.AUTO_FOLLOW_EXPERT -> "当前语音浮层将复用「专家」模式的协议、模型与思考强度。"
+                                        else -> "当前语音浮层将跟随主界面当前激活的对话模式（自动/专家/快速）。"
+                                    }
+                                } else {
+                                    when (autoStrategy) {
+                                        ConfigKeys.AUTO_OFFICIAL -> "当前自动模式将直接使用超级小爱官方大模型。"
+                                        ConfigKeys.AUTO_FOLLOW_QUICK -> "当前自动模式将复用「快速」模式的协议、模型与思考强度。"
+                                        else -> "当前自动模式将复用「专家」模式的协议、模型与思考强度。"
+                                    }
                                 },
                                 fontSize = 13.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceSecondary
