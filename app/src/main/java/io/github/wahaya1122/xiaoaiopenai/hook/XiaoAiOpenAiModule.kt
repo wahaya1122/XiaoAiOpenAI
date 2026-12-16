@@ -93,7 +93,9 @@ class XiaoAiOpenAiModule : XposedModule() {
                     } catch (_: Throwable) {
                     }
                     registerStatusReceiver(app)
-                    sendStatusReply(app, loadConfig().ipcToken)
+                    if (isMainProcess()) {
+                        sendStatusReply(app, loadConfig().ipcToken)
+                    }
                     ModuleLogger.i("Init", "Application initialized, host=${IntegrityRegistry.hostPackageVersion}")
                 }
                 result
@@ -127,11 +129,14 @@ class XiaoAiOpenAiModule : XposedModule() {
                     ModuleLogger.w("IPC", "Rejected unauthorized broadcast action=$action")
                     return
                 }
+                val replyIfMain = isMainProcess()
                 when (action) {
-                    ConfigKeys.ACTION_QUERY_STATUS -> sendStatusReply(app, expectedToken)
+                    ConfigKeys.ACTION_QUERY_STATUS -> {
+                        if (replyIfMain) sendStatusReply(app, expectedToken)
+                    }
                     ConfigKeys.ACTION_CLEAR_DEXKIT_CACHE -> {
                         DexKitCache.clear()
-                        sendStatusReply(app, expectedToken)
+                        if (replyIfMain) sendStatusReply(app, expectedToken)
                     }
                     ConfigKeys.ACTION_RESCAN_DEXKIT -> {
                         val cl = hostClassLoader ?: app.classLoader
@@ -139,7 +144,7 @@ class XiaoAiOpenAiModule : XposedModule() {
                             try {
                                 DexKitCache.clear()
                                 IntegrityRegistry.dexKitStatus = "正在扫描 DexKit..."
-                                sendStatusReply(app, expectedToken)
+                                if (replyIfMain) sendStatusReply(app, expectedToken)
                                 HookLocator.initSession(app.applicationInfo.sourceDir, app.applicationInfo.dataDir, forceRescan = true)
                                 try {
                                     hookModeRouting(cl)
@@ -152,7 +157,7 @@ class XiaoAiOpenAiModule : XposedModule() {
                             } catch (t: Throwable) {
                                 ModuleLogger.e("DexKit", "Manual rescan failed", t)
                             } finally {
-                                sendStatusReply(app, expectedToken)
+                                if (replyIfMain) sendStatusReply(app, expectedToken)
                             }
                         }.start()
                     }
@@ -169,6 +174,14 @@ class XiaoAiOpenAiModule : XposedModule() {
         } else {
             @Suppress("DEPRECATION")
             app.registerReceiver(receiver, filter)
+        }
+    }
+
+    private fun isMainProcess(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Application.getProcessName() == TARGET_PKG
+        } else {
+            true
         }
     }
 

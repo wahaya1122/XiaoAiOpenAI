@@ -2,6 +2,7 @@ package io.github.wahaya1122.xiaoaiopenai.hook
 
 import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
 import java.io.File
+import java.io.RandomAccessFile
 import java.lang.reflect.Method
 import java.util.Properties
 import java.util.concurrent.atomic.AtomicInteger
@@ -18,6 +19,24 @@ object DexKitCache {
     @Volatile
     private var cacheFile: File? = null
 
+    @Volatile
+    private var lockFile: File? = null
+
+    private inline fun <T> withFileLock(block: () -> T): T {
+        val lf = lockFile ?: return block()
+        return try {
+            RandomAccessFile(lf, "rw").use { raf ->
+                raf.channel.use { channel ->
+                    channel.lock().use {
+                        block()
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            block()
+        }
+    }
+
     fun init(apkPath: String?, dataDir: String?) {
         cacheHits.set(0)
         scanWrites.set(0)
@@ -26,22 +45,25 @@ object DexKitCache {
         val fingerprint = "${apkFile.length()}_${apkFile.lastModified()}"
         val filesDir = File(dataDir, "files").apply { mkdirs() }
         val file = File(filesDir, CACHE_FILE_NAME)
+        lockFile = File(filesDir, "xiaoai_openai_dexkit_cache.lock")
         synchronized(lock) {
             cacheFile = file
-            props.clear()
-            if (file.exists()) {
-                try {
-                    file.inputStream().use { props.load(it) }
-                } catch (_: Throwable) {
-                    props.clear()
-                }
-            }
-            val cachedFp = props.getProperty(KEY_APK_FINGERPRINT)
-            if (cachedFp != fingerprint) {
+            withFileLock {
                 props.clear()
-                props.setProperty(KEY_APK_FINGERPRINT, fingerprint)
-                saveLocked()
-                ModuleLogger.i("DexKitCache", "Host APK changed ($cachedFp -> $fingerprint), cache reset")
+                if (file.exists()) {
+                    try {
+                        file.inputStream().use { props.load(it) }
+                    } catch (_: Throwable) {
+                        props.clear()
+                    }
+                }
+                val cachedFp = props.getProperty(KEY_APK_FINGERPRINT)
+                if (cachedFp != fingerprint) {
+                    props.clear()
+                    props.setProperty(KEY_APK_FINGERPRINT, fingerprint)
+                    saveLocked()
+                    ModuleLogger.i("DexKitCache", "Host APK changed ($cachedFp -> $fingerprint), cache reset")
+                }
             }
         }
         updateStatusSummary()
@@ -106,13 +128,15 @@ object DexKitCache {
                 props.setProperty(KEY_APK_FINGERPRINT, fp)
             }
             val file = cacheFile
-            val deleted = file?.let {
-                try {
-                    it.delete()
-                } catch (_: Throwable) {
-                    false
-                }
-            } ?: false
+            val deleted = withFileLock {
+                file?.let {
+                    try {
+                        it.delete()
+                    } catch (_: Throwable) {
+                        false
+                    }
+                } ?: false
+            }
             cacheHits.set(0)
             scanWrites.set(0)
             IntegrityRegistry.dexKitStatus = "缓存已清除（待重新扫描）"
@@ -134,9 +158,26 @@ object DexKitCache {
 
     private fun saveLocked() {
         val file = cacheFile ?: return
-        try {
-            file.outputStream().use { props.store(it, "XiaoAiOpenAI DexKit Cache") }
-        } catch (_: Throwable) {
+        withFileLock {
+            try {
+                if (file.exists()) {
+                    val diskProps = Properties()
+                    try {
+                        file.inputStream().use { diskProps.load(it) }
+                    } catch (_: Throwable) {
+                    }
+                    val fp = props.getProperty(KEY_APK_FINGERPRINT)
+                    if (fp != null && diskProps.getProperty(KEY_APK_FINGERPRINT) == fp) {
+                        for ((k, v) in props) {
+                            diskProps[k] = v
+                        }
+                        props.clear()
+                        props.putAll(diskProps)
+                    }
+                }
+                file.outputStream().use { props.store(it, "XiaoAiOpenAI DexKit Cache") }
+            } catch (_: Throwable) {
+            }
         }
     }
 
