@@ -67,12 +67,15 @@ jobs:
             dist/XiaoAiOpenAI-v${{ steps.meta.outputs.version_name }}-debug.apk
 
       - name: Publish to Xposed-Modules-Repo
-        if: ${{ secrets.XPOSED_REPO_TOKEN != '' }}
         env:
           GH_TOKEN: ${{ secrets.XPOSED_REPO_TOKEN }}
           VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "XPOSED_REPO_TOKEN not set, skipping Xposed-Modules-Repo publish."
+            exit 0
+          fi
           XPOSED_TAG="${VERSION_CODE}-${VERSION_NAME}"
           XPOSED_REPO="Xposed-Modules-Repo/io.github.wahaya1122.xiaoaiopenai"
           gh release delete "$XPOSED_TAG" --repo "$XPOSED_REPO" --yes || true
