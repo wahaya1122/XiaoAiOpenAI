@@ -42,6 +42,13 @@ jobs:
         run: |
           gradle testDebugUnitTest assembleDebug assembleRelease --no-daemon
 
+      - name: Upload CI Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
       - name: Prepare release assets
         id: meta
         run: |
@@ -53,7 +60,6 @@ jobs:
           echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/XiaoAiOpenAI-v${VERSION_NAME}-release.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/XiaoAiOpenAI-v${VERSION_NAME}-debug.apk"
           ls -lh dist/
 
       - name: Create GitHub Release
@@ -64,7 +70,6 @@ jobs:
           body_path: RELEASE_NOTES.md
           files: |
             dist/XiaoAiOpenAI-v${{ steps.meta.outputs.version_name }}-release.apk
-            dist/XiaoAiOpenAI-v${{ steps.meta.outputs.version_name }}-debug.apk
 
       - name: Publish to Xposed-Modules-Repo
         env:
@@ -83,5 +88,4 @@ jobs:
             --repo "$XPOSED_REPO" \
             --title "$VERSION_NAME" \
             --notes-file RELEASE_NOTES.md \
-            "dist/XiaoAiOpenAI-v${VERSION_NAME}-release.apk" \
-            "dist/XiaoAiOpenAI-v${VERSION_NAME}-debug.apk"
+            "dist/XiaoAiOpenAI-v${VERSION_NAME}-release.apk"

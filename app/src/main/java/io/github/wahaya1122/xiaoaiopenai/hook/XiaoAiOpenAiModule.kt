@@ -18,6 +18,7 @@ import io.github.wahaya1122.xiaoaiopenai.config.ConfigRepository
 import io.github.wahaya1122.xiaoaiopenai.config.ModuleConfig
 import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
 import io.github.wahaya1122.xiaoaiopenai.util.PromptUtils
+import io.github.wahaya1122.xiaoaiopenai.util.RouteUtils
 import io.github.wahaya1122.xiaoaiopenai.util.UrlUtils
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -36,6 +37,8 @@ class XiaoAiOpenAiModule : XposedModule() {
 
         @Volatile
         private var aiModeMethod: Method? = null
+
+        private val preserveMainRouteThreadLocal = ThreadLocal<Boolean>()
     }
 
     private val voiceOverlayRouter by lazy {
@@ -332,11 +335,40 @@ class XiaoAiOpenAiModule : XposedModule() {
         val uiAgentHelper = initUiAgentStateChecker(cl)
 
         val forceMain = HookLocator.locateForceMainCheck(cl)
+        val engineMgrCls = forceMain?.method?.declaringClass
+            ?: HookLocator.locateVoiceSpeechStart(cl)?.method?.declaringClass
+        val textQueryStart = engineMgrCls?.let { HookLocator.locateTextQueryStart(cl, it) }
+        if (textQueryStart != null) {
+            try {
+                hook(textQueryStart.method).intercept { chain ->
+                    val intent = chain.getArg(0) as? Intent
+                    if (RouteUtils.shouldPreserveMainRoute(intent)) {
+                        preserveMainRouteThreadLocal.set(true)
+                        ModuleLogger.i("Route", "Preserve main engine for memory/FORCE_MAIN query")
+                        try {
+                            return@intercept chain.proceed()
+                        } finally {
+                            preserveMainRouteThreadLocal.remove()
+                        }
+                    }
+                    chain.proceed()
+                }
+            } catch (t: Throwable) {
+                ModuleLogger.w("Route", "Failed hooking textQueryStart for native route guard: ${t.message}")
+            }
+        }
+
         if (forceMain != null) {
             try {
                 hook(forceMain.method).intercept { chain ->
                     if (uiAgentHelper()) {
                         ModuleLogger.i("Route", "Preserve FORCE_MAIN for UIAgent/controlApp")
+                        return@intercept chain.proceed()
+                    }
+                    if (preserveMainRouteThreadLocal.get() == true ||
+                        RouteUtils.isForceMainMode(chain.getArg(1) as? String)
+                    ) {
+                        ModuleLogger.i("Route", "Preserve FORCE_MAIN for native/memory route")
                         return@intercept chain.proceed()
                     }
                     val cfg = loadConfig()
@@ -378,6 +410,10 @@ class XiaoAiOpenAiModule : XposedModule() {
             try {
                 hook(engineResolver.method).intercept { chain ->
                     val origEngine = chain.proceed() as? String
+                    if (preserveMainRouteThreadLocal.get() == true) {
+                        ModuleLogger.i("Route", "Preserve engine=$origEngine for native/memory route")
+                        return@intercept origEngine
+                    }
                     if (uiAgentHelper()) {
                         ModuleLogger.i("Route", "Preserve engine=$origEngine for UIAgent/controlApp")
                         return@intercept origEngine
