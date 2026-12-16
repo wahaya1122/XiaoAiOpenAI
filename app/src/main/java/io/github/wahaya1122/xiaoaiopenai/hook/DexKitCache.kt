@@ -4,6 +4,7 @@ import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
 import java.io.File
 import java.lang.reflect.Method
 import java.util.Properties
+import java.util.concurrent.atomic.AtomicInteger
 
 object DexKitCache {
     private const val CACHE_FILE_NAME = "xiaoai_openai_dexkit_cache.properties"
@@ -11,11 +12,15 @@ object DexKitCache {
 
     private val lock = Any()
     private val props = Properties()
+    private val cacheHits = AtomicInteger(0)
+    private val scanWrites = AtomicInteger(0)
 
     @Volatile
     private var cacheFile: File? = null
 
     fun init(apkPath: String?, dataDir: String?) {
+        cacheHits.set(0)
+        scanWrites.set(0)
         if (apkPath.isNullOrBlank() || dataDir.isNullOrBlank()) return
         val apkFile = File(apkPath)
         val fingerprint = "${apkFile.length()}_${apkFile.lastModified()}"
@@ -39,12 +44,16 @@ object DexKitCache {
                 ModuleLogger.i("DexKitCache", "Host APK changed ($cachedFp -> $fingerprint), cache reset")
             }
         }
+        updateStatusSummary()
     }
 
     fun getCachedClass(key: String, cl: ClassLoader): Class<*>? {
         val className = synchronized(lock) { props.getProperty("cls_$key") } ?: return null
         return try {
-            Class.forName(className, false, cl)
+            Class.forName(className, false, cl).also {
+                cacheHits.incrementAndGet()
+                updateStatusSummary()
+            }
         } catch (_: Throwable) {
             null
         }
@@ -55,6 +64,8 @@ object DexKitCache {
             props.setProperty("cls_$key", cls.name)
             saveLocked()
         }
+        scanWrites.incrementAndGet()
+        updateStatusSummary()
     }
 
     fun getCachedMethod(key: String, cl: ClassLoader): Method? {
@@ -67,7 +78,11 @@ object DexKitCache {
         return try {
             val cls = Class.forName(className, false, cl)
             val paramTypes = paramNames.map { resolveType(it, cl) }.toTypedArray()
-            cls.getDeclaredMethod(methodName, *paramTypes).apply { isAccessible = true }
+            cls.getDeclaredMethod(methodName, *paramTypes).apply {
+                isAccessible = true
+                cacheHits.incrementAndGet()
+                updateStatusSummary()
+            }
         } catch (_: Throwable) {
             null
         }
@@ -78,6 +93,42 @@ object DexKitCache {
         synchronized(lock) {
             props.setProperty("mtd_$key", "${method.declaringClass.name}#${method.name}#$params")
             saveLocked()
+        }
+        scanWrites.incrementAndGet()
+        updateStatusSummary()
+    }
+
+    fun clear(): Boolean {
+        return synchronized(lock) {
+            val fp = props.getProperty(KEY_APK_FINGERPRINT)
+            props.clear()
+            if (!fp.isNullOrBlank()) {
+                props.setProperty(KEY_APK_FINGERPRINT, fp)
+            }
+            val file = cacheFile
+            val deleted = file?.let {
+                try {
+                    it.delete()
+                } catch (_: Throwable) {
+                    false
+                }
+            } ?: false
+            cacheHits.set(0)
+            scanWrites.set(0)
+            IntegrityRegistry.dexKitStatus = "缓存已清除（待重新扫描）"
+            ModuleLogger.i("DexKitCache", "Cache cleared by user")
+            deleted || true
+        }
+    }
+
+    private fun updateStatusSummary() {
+        val hits = cacheHits.get()
+        val scans = scanWrites.get()
+        IntegrityRegistry.dexKitStatus = when {
+            hits > 0 && scans == 0 -> "缓存命中 ($hits 项)"
+            hits == 0 && scans > 0 -> "DexKit 扫描 ($scans 项)"
+            hits > 0 && scans > 0 -> "缓存 $hits / 扫描 $scans 项"
+            else -> "纯 DexKit 待命"
         }
     }
 

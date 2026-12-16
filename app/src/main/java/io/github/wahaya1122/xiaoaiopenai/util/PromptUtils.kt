@@ -10,22 +10,8 @@ data class AnthropicThinkingAdjustment(
 
 object PromptUtils {
 
-    fun applySystemPrompt(original: String, mode: String, custom: String): String {
-        val trimmedCustom = custom.trim()
-        return when (mode) {
-            ConfigKeys.PROMPT_REPLACE -> custom
-            ConfigKeys.PROMPT_APPEND -> when {
-                trimmedCustom.isEmpty() -> original
-                original.isBlank() -> trimmedCustom
-                else -> "$original\n\n$trimmedCustom"
-            }
-            ConfigKeys.PROMPT_PREPEND -> when {
-                trimmedCustom.isEmpty() -> original
-                original.isBlank() -> trimmedCustom
-                else -> "$trimmedCustom\n\n$original"
-            }
-            else -> original
-        }
+    fun applyPromptReplace(original: String, replaceEnabled: Boolean, replaceText: String): String {
+        return if (replaceEnabled) replaceText else original
     }
 
     fun computeAnthropicThinking(

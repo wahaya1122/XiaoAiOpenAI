@@ -13,6 +13,7 @@ data class ThinkingRequestMeta(
 
 class ThinkingParamsHook(private val module: XposedModule) {
 
+    private val hookedMethods = Collections.synchronizedSet(HashSet<java.lang.reflect.Method>())
     private val maxCacheEntries = 256
     private val thinkingByConfigId: MutableMap<Int, ThinkingRequestMeta> = Collections.synchronizedMap(
         object : LinkedHashMap<Int, ThinkingRequestMeta>(maxCacheEntries, 0.75f, true) {
@@ -47,7 +48,7 @@ class ThinkingParamsHook(private val module: XposedModule) {
         if (openAiThinking != null && u92kClass != null) {
             try {
                 val putStr = u92kClass.getMethod("put", u92wClass, String::class.java, String::class.java)
-                module.hook(openAiThinking.method).intercept { chain ->
+                if (hookedMethods.add(openAiThinking.method)) module.hook(openAiThinking.method).intercept { chain ->
                     val res = chain.proceed()
                     val wVar = chain.getArg(0)
                     val aVar = chain.getArg(2)
@@ -78,7 +79,7 @@ class ThinkingParamsHook(private val module: XposedModule) {
             IntegrityRegistry.record(
                 "07_think_openai",
                 "OpenAI Chat 思考强度控制",
-                "qm.i.r",
+                "DexKit:openai_thinking",
                 HookState.FAILED,
                 "未定位到 OpenAIClient 思考参数方法"
             )
@@ -93,7 +94,7 @@ class ThinkingParamsHook(private val module: XposedModule) {
                 val jsonElemCls = Class.forName("kotlinx.serialization.json.JsonElement", false, cl)
                 val wPutElem = u92wClass.getMethod("put", String::class.java, jsonElemCls)
 
-                module.hook(respThinking.method).intercept { chain ->
+                if (hookedMethods.add(respThinking.method)) module.hook(respThinking.method).intercept { chain ->
                     val res = chain.proceed()
                     val wVar = chain.getArg(0)
                     val aVar = chain.getArg(2)
@@ -127,7 +128,7 @@ class ThinkingParamsHook(private val module: XposedModule) {
             IntegrityRegistry.record(
                 "08_think_responses",
                 "OpenAI Responses 思考强度控制",
-                "qm.j.G",
+                "DexKit:responses_thinking",
                 HookState.FAILED,
                 "未定位到 OpenAIResponsesClient 思考参数方法"
             )
@@ -145,7 +146,7 @@ class ThinkingParamsHook(private val module: XposedModule) {
                 val jsonObjCls = Class.forName("kotlinx.serialization.json.JsonObject", false, cl)
                 val wPutElem = u92wClass.getMethod("put", String::class.java, jsonElemCls)
 
-                module.hook(anthropicReq.method).intercept { chain ->
+                if (hookedMethods.add(anthropicReq.method)) module.hook(anthropicReq.method).intercept { chain ->
                     val origObj = chain.proceed() ?: return@intercept null
                     val meta = resolveMeta(chain.getArg(0)) ?: return@intercept origObj
                     @Suppress("UNCHECKED_CAST")
@@ -200,7 +201,7 @@ class ThinkingParamsHook(private val module: XposedModule) {
             IntegrityRegistry.record(
                 "09_think_anthropic",
                 "Anthropic 协议与扩展思考支持",
-                "qm.b.j",
+                "DexKit:anthropic_request",
                 HookState.FAILED,
                 "未定位到 AnthropicClient 请求构建方法"
             )

@@ -2,49 +2,60 @@ package io.github.wahaya1122.xiaoaiopenai.config
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModuleConfigRoutingTest {
 
-    private fun readyMode(model: String) = ModeModelConfig(
-        enabled = true,
-        provider = ConfigKeys.PROVIDER_OPENAI,
+    private val testProvider = ProviderConfig(
+        id = "p1",
+        name = "TestOpenAI",
+        protocol = ConfigKeys.PROVIDER_OPENAI,
         baseUrl = ConfigKeys.DEFAULT_OPENAI_URL,
         apiKey = "sk-test",
+        models = listOf("gpt-4o-mini", "gpt-4.1")
+    )
+
+    private fun readyBridge(model: String, enabled: Boolean = true) = BridgeModeConfig(
+        enabled = enabled,
+        providerId = testProvider.id,
         model = model,
         thinking = ConfigKeys.THINKING_MEDIUM,
         temperature = 0.7
     )
 
     @Test
-    fun resolveForMode_respectsAutoStrategies() {
+    fun resolveForMode_resolvesEachIndependentBridgeMode() {
         val cfg = ModuleConfig(
             enabled = true,
-            expert = readyMode("expert-model"),
-            quick = readyMode("quick-model"),
-            autoStrategy = ConfigKeys.AUTO_FOLLOW_QUICK,
-            autoCustom = readyMode("auto-model")
+            promptReplaceEnabled = true,
+            promptReplaceText = "Global prompt",
+            providers = listOf(testProvider),
+            expert = readyBridge("expert-model"),
+            quick = readyBridge("quick-model"),
+            auto = readyBridge("auto-model", enabled = false)
         )
-        assertEquals("expert-model", cfg.resolveForMode("EXPERT")?.model)
+        val expertResolved = cfg.resolveForMode("EXPERT")!!
+        assertEquals("expert-model", expertResolved.model)
+        assertTrue(expertResolved.promptReplaceEnabled)
+        assertEquals("Global prompt", expertResolved.promptReplaceText)
+
         assertEquals("quick-model", cfg.resolveForMode("QUICK")?.model)
-        assertEquals("quick-model", cfg.resolveForMode("AUTO")?.model)
-        assertNull(cfg.copy(autoStrategy = ConfigKeys.AUTO_OFFICIAL).resolveForMode("AUTO"))
-        assertEquals("auto-model", cfg.copy(autoStrategy = ConfigKeys.AUTO_CUSTOM).resolveForMode("AUTO")?.model)
+        assertEquals("quick-model", cfg.resolveForMode("FAST")?.model)
+        assertNull(cfg.resolveForMode("AUTO"))
+        assertNull(cfg.copy(enabled = false).resolveForMode("EXPERT"))
     }
 
     @Test
-    fun resolveForVoice_respectsHookToggleAndStrategy() {
+    fun resolveForVoice_respectsHookToggleAndIndependentBridge() {
         val cfg = ModuleConfig(
             enabled = true,
             hookVoiceOverlay = true,
-            expert = readyMode("expert-model"),
-            quick = readyMode("quick-model"),
-            voiceStrategy = ConfigKeys.VOICE_FOLLOW_CURRENT,
-            voiceCustom = readyMode("voice-model")
+            providers = listOf(testProvider),
+            voice = readyBridge("voice-model")
         )
-        assertEquals("quick-model", cfg.resolveForVoice("QUICK")?.model)
-        assertNull(cfg.copy(hookVoiceOverlay = false).resolveForVoice("EXPERT"))
-        assertNull(cfg.copy(voiceStrategy = ConfigKeys.AUTO_OFFICIAL).resolveForVoice("EXPERT"))
-        assertEquals("voice-model", cfg.copy(voiceStrategy = ConfigKeys.AUTO_CUSTOM).resolveForVoice("EXPERT")?.model)
+        assertEquals("voice-model", cfg.resolveForVoice()?.model)
+        assertNull(cfg.copy(hookVoiceOverlay = false).resolveForVoice())
+        assertNull(cfg.copy(voice = readyBridge("voice-model", enabled = false)).resolveForVoice())
     }
 }

@@ -12,8 +12,7 @@ import java.util.concurrent.atomic.AtomicLong
 class VoiceOverlayRouter(
     private val module: XposedModule,
     private val mainHandler: Handler,
-    private val loadConfig: () -> ModuleConfig,
-    private val getCurrentAiModeName: () -> String
+    private val loadConfig: () -> ModuleConfig
 ) {
     companion object {
         private const val EXTRA_VOICE_BRIDGE_TOKEN = "xiaoai_openai_voice_bridge_token"
@@ -25,6 +24,7 @@ class VoiceOverlayRouter(
     private val pendingVoiceAsrUntilMs = AtomicLong(0L)
     private val pendingVoiceLlmUntilMs = AtomicLong(0L)
     private val hookedMainStartSpeech = AtomicBoolean(false)
+    private val hookedMethods = java.util.Collections.synchronizedSet(HashSet<java.lang.reflect.Method>())
 
     @Volatile
     private var lastVoiceIntent: Intent? = null
@@ -58,8 +58,8 @@ class VoiceOverlayRouter(
         if (voiceStart == null) {
             IntegrityRegistry.record(
                 "10_voice_overlay",
-                "长按电源键 / 语音浮层路由",
-                "p31.p1.O",
+                "语音浮层路由",
+                "DexKit:voice_speech_start",
                 HookState.FAILED,
                 "未定位到语音入口方法"
             )
@@ -73,21 +73,19 @@ class VoiceOverlayRouter(
         if (getEngine == null || asrCallback == null || textQueryStart == null) {
             IntegrityRegistry.record(
                 "10_voice_overlay",
-                "长按电源键 / 语音浮层路由",
-                "p31.p1.O/m/onResults/Q",
+                "语音浮层路由",
+                "DexKit:voice_pipeline",
                 HookState.FAILED,
-                "语音 ASR 桥接方法定位不完整"
+                "语音 ASR 桥接定位不完整 (getEngine=${getEngine != null}, asr=${asrCallback != null}, text=${textQueryStart != null})"
             )
             return
         }
 
         try {
-            // 1. Intercept p31.p1.O(str, intent): keep main ASR audio pipeline, force startSpeech -> startAsr
-            module.hook(voiceStart.method).intercept { chain ->
+            if (hookedMethods.add(voiceStart.method)) module.hook(voiceStart.method).intercept { chain ->
                 val cfg = loadConfig()
-                val mode = getCurrentAiModeName()
                 val intent = chain.getArg(1) as? Intent
-                if (intent != null && cfg.resolveForVoice(mode) != null) {
+                if (intent != null && cfg.resolveForVoice() != null) {
                     val now = System.currentTimeMillis()
                     lastVoiceIntent = Intent(intent)
                     lastEngineManager = chain.thisObject
@@ -104,8 +102,7 @@ class VoiceOverlayRouter(
                 chain.proceed()
             }
 
-            // 2. Lazily hook main engine's startSpeech(requestInfo) to call startAsr(requestInfo)
-            module.hook(getEngine.method).intercept { chain ->
+            if (hookedMethods.add(getEngine.method)) module.hook(getEngine.method).intercept { chain ->
                 val engine = chain.proceed()
                 if (isStartSpeechActive() && chain.getArg(0) == "main" && engine != null) {
                     if (hookedMainStartSpeech.compareAndSet(false, true)) {
@@ -134,8 +131,7 @@ class VoiceOverlayRouter(
                 engine
             }
 
-            // 3. Guard textQueryStart Q(intent, ...): correlate token or clear cancelled voice state
-            module.hook(textQueryStart.method).intercept { chain ->
+            if (hookedMethods.add(textQueryStart.method)) module.hook(textQueryStart.method).intercept { chain ->
                 val intent = chain.getArg(0) as? Intent
                 val token = intent?.getStringExtra(EXTRA_VOICE_BRIDGE_TOKEN)
                 val expected = expectedBridgeToken
@@ -144,14 +140,12 @@ class VoiceOverlayRouter(
                     intent.removeExtra(EXTRA_VOICE_BRIDGE_TOKEN)
                     pendingVoiceLlmUntilMs.set(System.currentTimeMillis() + VOICE_WINDOW_MS)
                 } else {
-                    // Normal text query or UIAgent query: clear stale voice state so modes don't bleed
                     clearAllPendingStates()
                 }
                 chain.proceed()
             }
 
-            // 4. When main ASR finishes onResults(bVar), forward recognized text to miclaw_v2 via Q(intent, null)
-            module.hook(asrCallback.method).intercept { chain ->
+            if (hookedMethods.add(asrCallback.method)) module.hook(asrCallback.method).intercept { chain ->
                 val bVar = chain.getArg(0)
                 val res = chain.proceed()
                 val until = pendingVoiceAsrUntilMs.get()
@@ -192,16 +186,16 @@ class VoiceOverlayRouter(
             val anyFallback = voiceStart.usedFallback || getEngine.usedFallback || asrCallback.usedFallback || textQueryStart.usedFallback
             IntegrityRegistry.record(
                 "10_voice_overlay",
-                "长按电源键 / 语音浮层路由",
+                "语音浮层路由",
                 "${voiceStart.detail} -> ${asrCallback.detail}",
                 if (anyFallback) HookState.FALLBACK else HookState.OK,
-                "主引擎 ASR 拾音 + miclaw_v2 多协议模型回答"
+                "独立语音模式 ASR 拾音 + miclaw_v2 桥接"
             )
         } catch (t: Throwable) {
             ModuleLogger.e("VoiceRoute", "Failed to hook voice overlay", t)
             IntegrityRegistry.record(
                 "10_voice_overlay",
-                "长按电源键 / 语音浮层路由",
+                "语音浮层路由",
                 voiceStart.detail,
                 HookState.FAILED,
                 t.message ?: "hook error"

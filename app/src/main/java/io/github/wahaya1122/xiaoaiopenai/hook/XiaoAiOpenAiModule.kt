@@ -21,7 +21,6 @@ import io.github.wahaya1122.xiaoaiopenai.util.PromptUtils
 import io.github.wahaya1122.xiaoaiopenai.util.RouteUtils
 import io.github.wahaya1122.xiaoaiopenai.util.UrlUtils
 import java.lang.reflect.Method
-import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicBoolean
 
 class XiaoAiOpenAiModule : XposedModule() {
@@ -30,7 +29,6 @@ class XiaoAiOpenAiModule : XposedModule() {
         private const val TAG = "XiaoAiOpenAI"
         private const val TARGET_PKG = "com.miui.voiceassist"
         private const val MODULE_PKG = "io.github.wahaya1122.xiaoaiopenai"
-        private const val PREF_KEY_SETTINGS_BRIDGE = "key_xiaoai_openai_bridge"
 
         private val mainHandler = Handler(Looper.getMainLooper())
         private val receiverRegistered = AtomicBoolean(false)
@@ -39,14 +37,19 @@ class XiaoAiOpenAiModule : XposedModule() {
         private var aiModeMethod: Method? = null
 
         private val preserveMainRouteThreadLocal = ThreadLocal<Boolean>()
+        private val hookedMethods = java.util.Collections.synchronizedSet(HashSet<Method>())
     }
+
+    @Volatile
+    private var hostClassLoader: ClassLoader? = null
+
+
 
     private val voiceOverlayRouter by lazy {
         VoiceOverlayRouter(
             module = this,
             mainHandler = mainHandler,
-            loadConfig = ::loadConfig,
-            getCurrentAiModeName = ::getCurrentAiModeName
+            loadConfig = ::loadConfig
         )
     }
 
@@ -54,11 +57,13 @@ class XiaoAiOpenAiModule : XposedModule() {
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
         if (param.packageName != TARGET_PKG || !param.isFirstPackage) return
+        ModuleLogger.xposedModule = this
         val cl = param.classLoader
-        ModuleLogger.i("Init", "Loaded in $TARGET_PKG (API 102)")
-
+        hostClassLoader = cl
         val cfg = loadConfig()
         ModuleLogger.loggingEnabled = cfg.loggingEnabled
+        ModuleLogger.i("Init", "Loaded in $TARGET_PKG (API 102)")
+
         if (cfg.debugToast) {
             showToast("XiaoAiOpenAI v${BuildConfig.VERSION_NAME} 已加载")
         }
@@ -66,7 +71,6 @@ class XiaoAiOpenAiModule : XposedModule() {
         HookLocator.initSession(param.applicationInfo.sourceDir, param.applicationInfo.dataDir)
         try {
             hookApplicationLifecycle()
-            hookVoiceSettingsEntry(cl)
             hookModeRouting(cl)
             voiceOverlayRouter.install(cl)
             hookBuiltInLlmPipeline(cl)
@@ -82,7 +86,6 @@ class XiaoAiOpenAiModule : XposedModule() {
                 val result = chain.proceed()
                 val app = chain.thisObject as? Application
                 if (app != null && receiverRegistered.compareAndSet(false, true)) {
-                    ModuleLogger.init(app)
                     try {
                         val pInfo = app.packageManager.getPackageInfo(TARGET_PKG, 0)
                         IntegrityRegistry.hostPackageVersion =
@@ -90,6 +93,7 @@ class XiaoAiOpenAiModule : XposedModule() {
                     } catch (_: Throwable) {
                     }
                     registerStatusReceiver(app)
+                    sendStatusReply(app, loadConfig().ipcToken)
                     ModuleLogger.i("Init", "Application initialized, host=${IntegrityRegistry.hostPackageVersion}")
                 }
                 result
@@ -99,7 +103,7 @@ class XiaoAiOpenAiModule : XposedModule() {
                 "宿主生命周期与 IPC 状态通道",
                 "android.app.Application.onCreate",
                 HookState.OK,
-                "已挂载日志与状态广播接收器（Token 鉴权）"
+                "已挂载日志、缓存与状态广播接收器"
             )
         } catch (t: Throwable) {
             ModuleLogger.e("Init", "Failed to hook Application.onCreate", t)
@@ -125,17 +129,40 @@ class XiaoAiOpenAiModule : XposedModule() {
                 }
                 when (action) {
                     ConfigKeys.ACTION_QUERY_STATUS -> sendStatusReply(app, expectedToken)
-                    ConfigKeys.ACTION_CLEAR_LOGS -> {
-                        ModuleLogger.clear()
-                        ModuleLogger.i("Log", "Logs cleared by module UI")
+                    ConfigKeys.ACTION_CLEAR_DEXKIT_CACHE -> {
+                        DexKitCache.clear()
                         sendStatusReply(app, expectedToken)
+                    }
+                    ConfigKeys.ACTION_RESCAN_DEXKIT -> {
+                        val cl = hostClassLoader ?: app.classLoader
+                        Thread {
+                            try {
+                                DexKitCache.clear()
+                                IntegrityRegistry.dexKitStatus = "正在扫描 DexKit..."
+                                sendStatusReply(app, expectedToken)
+                                HookLocator.initSession(app.applicationInfo.sourceDir, app.applicationInfo.dataDir, forceRescan = true)
+                                try {
+                                    hookModeRouting(cl)
+                                    voiceOverlayRouter.install(cl)
+                                    hookBuiltInLlmPipeline(cl)
+                                } finally {
+                                    HookLocator.closeSession()
+                                }
+                                ModuleLogger.i("DexKit", "Manual rescan completed: ${IntegrityRegistry.dexKitStatus}")
+                            } catch (t: Throwable) {
+                                ModuleLogger.e("DexKit", "Manual rescan failed", t)
+                            } finally {
+                                sendStatusReply(app, expectedToken)
+                            }
+                        }.start()
                     }
                 }
             }
         }
         val filter = IntentFilter().apply {
             addAction(ConfigKeys.ACTION_QUERY_STATUS)
-            addAction(ConfigKeys.ACTION_CLEAR_LOGS)
+            addAction(ConfigKeys.ACTION_CLEAR_DEXKIT_CACHE)
+            addAction(ConfigKeys.ACTION_RESCAN_DEXKIT)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
@@ -160,157 +187,6 @@ class XiaoAiOpenAiModule : XposedModule() {
         }
     }
 
-    private fun hookVoiceSettingsEntry(cl: ClassLoader) {
-        val located = HookLocator.locateVoiceSettingFragment(cl)
-        if (located == null) {
-            IntegrityRegistry.record(
-                "02_settings_ui",
-                "超级小爱设置入口注入",
-                "MiuiVoiceSettingFragment",
-                HookState.FAILED,
-                "未找到 MiuiVoiceSettingFragment 设置构建方法"
-            )
-            return
-        }
-        try {
-            hook(located.method).intercept { chain ->
-                val result = chain.proceed()
-                try {
-                    val fragment = chain.thisObject
-                    val screen = if (located.method.name == "onCreatePreferences") {
-                        fragment?.javaClass?.getMethod("getPreferenceScreen")?.invoke(fragment)
-                    } else {
-                        chain.getArg(0)
-                    }
-                    if (fragment != null && screen != null) {
-                        injectSettingsPreference(cl, fragment, screen)
-                    }
-                } catch (t: Throwable) {
-                    ModuleLogger.e("SettingsUI", "Failed injecting preference", t)
-                }
-                result
-            }
-            IntegrityRegistry.record(
-                "02_settings_ui",
-                "超级小爱设置入口注入",
-                located.detail,
-                if (located.usedFallback) HookState.FALLBACK else HookState.OK,
-                "将在 超级小爱 -> 我的 -> 设置 注入开关入口"
-            )
-        } catch (t: Throwable) {
-            ModuleLogger.e("SettingsUI", "Hook failed", t)
-            IntegrityRegistry.record(
-                "02_settings_ui",
-                "超级小爱设置入口注入",
-                located.detail,
-                HookState.FAILED,
-                t.message ?: "hook error"
-            )
-        }
-    }
-
-    private fun injectSettingsPreference(cl: ClassLoader, fragment: Any, screen: Any) {
-        val findPref = screen.javaClass.getMethod("findPreference", CharSequence::class.java)
-        if (findPref.invoke(screen, PREF_KEY_SETTINGS_BRIDGE) != null) return
-
-        val reqCtx = fragment.javaClass.getMethod("requireContext").invoke(fragment) as Context
-
-        fun isPrefVisible(p: Any?): Boolean {
-            if (p == null) return false
-            return try {
-                (p.javaClass.getMethod("isVisible").invoke(p) as? Boolean) ?: true
-            } catch (_: Throwable) {
-                true
-            }
-        }
-
-        val prefCatCls = try {
-            Class.forName("androidx.preference.PreferenceCategory", false, cl)
-        } catch (_: Throwable) {
-            null
-        }
-        var firstVisibleCat: Any? = null
-        if (prefCatCls != null) {
-            try {
-                val count = screen.javaClass.getMethod("getPreferenceCount").invoke(screen) as Int
-                val getPref = screen.javaClass.getMethod("getPreference", Int::class.javaPrimitiveType)
-                for (i in 0 until count) {
-                    val child = getPref.invoke(screen, i)
-                    if (child != null && prefCatCls.isInstance(child) && isPrefVisible(child)) {
-                        firstVisibleCat = child
-                        break
-                    }
-                }
-            } catch (_: Throwable) {
-            }
-        }
-        val toolsCat = findPref.invoke(screen, "tools_and_extensions_category")
-        val feedbackCat = findPref.invoke(screen, "feedback_and_other_category")
-        val targetGroup = when {
-            firstVisibleCat != null -> firstVisibleCat
-            isPrefVisible(toolsCat) -> toolsCat!!
-            isPrefVisible(feedbackCat) -> feedbackCat!!
-            else -> screen
-        }
-
-        val pref = try {
-            val styleCls = Class.forName(
-                "com.xiaomi.voiceassistant.settings.preference.StyleableTextPreference",
-                false,
-                cl
-            )
-            styleCls.getConstructor(Context::class.java).newInstance(reqCtx)
-        } catch (_: Throwable) {
-            val prefCls = Class.forName("androidx.preference.Preference", false, cl)
-            prefCls.getConstructor(Context::class.java).newInstance(reqCtx)
-        }
-
-        val cfg = loadConfig()
-        pref.javaClass.getMethod("setKey", String::class.java).invoke(pref, PREF_KEY_SETTINGS_BRIDGE)
-        pref.javaClass.getMethod("setTitle", CharSequence::class.java)
-            .invoke(pref, "第三方 API 桥接 (OpenAI / Anthropic)")
-        pref.javaClass.getMethod("setSummary", CharSequence::class.java)
-            .invoke(pref, if (cfg.enabled) "自定义 API 已开启 · 点击配置模型与开关" else "当前使用官方模型 · 点击配置")
-        try {
-            pref.javaClass.getMethod("setOrder", Int::class.javaPrimitiveType).invoke(pref, 0)
-            pref.javaClass.getMethod("setVisible", Boolean::class.javaPrimitiveType).invoke(pref, true)
-        } catch (_: Throwable) {
-        }
-        try {
-            pref.javaClass.getMethod("setShowRightArrow", Boolean::class.javaPrimitiveType).invoke(pref, true)
-        } catch (_: Throwable) {
-        }
-
-        val setClickMethod = pref.javaClass.methods.firstOrNull {
-            it.name == "setOnPreferenceClickListener" && it.parameterCount == 1
-        }
-        if (setClickMethod != null) {
-            val listenerCls = setClickMethod.parameterTypes[0]
-            val listener = Proxy.newProxyInstance(cl, arrayOf(listenerCls)) { _, method, _ ->
-                if (method.name == "onPreferenceClick") {
-                    try {
-                        val intent = Intent().apply {
-                            setClassName(MODULE_PKG, "$MODULE_PKG.ui.MainActivity")
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        reqCtx.startActivity(intent)
-                    } catch (t: Throwable) {
-                        ModuleLogger.e("SettingsUI", "Failed to open module UI", t)
-                        showToast("无法打开模块设置界面，请从桌面图标打开")
-                    }
-                    true
-                } else {
-                    false
-                }
-            }
-            setClickMethod.invoke(pref, listener)
-        }
-
-        val prefBaseCls = Class.forName("androidx.preference.Preference", false, cl)
-        targetGroup.javaClass.getMethod("addPreference", prefBaseCls).invoke(targetGroup, pref)
-        ModuleLogger.i("SettingsUI", "Injected settings entry into ${targetGroup.javaClass.simpleName}")
-    }
-
     private fun hookModeRouting(cl: ClassLoader) {
         val aiModeLocated = HookLocator.locateAiModeManager(cl)
         if (aiModeLocated != null) {
@@ -326,7 +202,7 @@ class XiaoAiOpenAiModule : XposedModule() {
             IntegrityRegistry.record(
                 "03_mode_detector",
                 "对话模式识别 (自动/专家/快速)",
-                "ko1.h.getCurrentMode",
+                "DexKit:ai_mode_manager",
                 HookState.FAILED,
                 "未找到模式状态流，将默认按 EXPERT 处理"
             )
@@ -340,7 +216,7 @@ class XiaoAiOpenAiModule : XposedModule() {
         val textQueryStart = engineMgrCls?.let { HookLocator.locateTextQueryStart(cl, it) }
         if (textQueryStart != null) {
             try {
-                hook(textQueryStart.method).intercept { chain ->
+                if (hookedMethods.add(textQueryStart.method)) hook(textQueryStart.method).intercept { chain ->
                     val intent = chain.getArg(0) as? Intent
                     if (RouteUtils.shouldPreserveMainRoute(intent)) {
                         preserveMainRouteThreadLocal.set(true)
@@ -360,7 +236,7 @@ class XiaoAiOpenAiModule : XposedModule() {
 
         if (forceMain != null) {
             try {
-                hook(forceMain.method).intercept { chain ->
+                if (hookedMethods.add(forceMain.method)) hook(forceMain.method).intercept { chain ->
                     if (uiAgentHelper()) {
                         ModuleLogger.i("Route", "Preserve FORCE_MAIN for UIAgent/controlApp")
                         return@intercept chain.proceed()
@@ -384,7 +260,7 @@ class XiaoAiOpenAiModule : XposedModule() {
                     "快速/自动模式主链放行",
                     forceMain.detail,
                     if (forceMain.usedFallback) HookState.FALLBACK else HookState.OK,
-                    "已拦截 FORCE_MAIN 强制回退检查"
+                    "已拦截 FORCE_MAIN 并保留记一下/智控原生路由"
                 )
             } catch (t: Throwable) {
                 IntegrityRegistry.record(
@@ -399,7 +275,7 @@ class XiaoAiOpenAiModule : XposedModule() {
             IntegrityRegistry.record(
                 "04_force_main",
                 "快速/自动模式主链放行",
-                "p31.p1.F",
+                "DexKit:force_main_check",
                 HookState.FAILED,
                 "未找到 FORCE_MAIN 方法"
             )
@@ -408,24 +284,37 @@ class XiaoAiOpenAiModule : XposedModule() {
         val engineResolver = HookLocator.locateEngineResolver(cl)
         if (engineResolver != null) {
             try {
-                hook(engineResolver.method).intercept { chain ->
-                    val origEngine = chain.proceed() as? String
-                    if (preserveMainRouteThreadLocal.get() == true) {
-                        ModuleLogger.i("Route", "Preserve engine=$origEngine for native/memory route")
-                        return@intercept origEngine
+                val resolverMethods = (listOf(engineResolver.method) +
+                    engineResolver.method.declaringClass.declaredMethods.filter { m ->
+                        m.name == "resolveEngineId" &&
+                            m.returnType == String::class.java &&
+                            !m.isBridge &&
+                            !m.isSynthetic
+                    }).distinct()
+                for (resolverMethod in resolverMethods) {
+                    if (hookedMethods.add(resolverMethod)) {
+                        hook(resolverMethod).intercept { chain ->
+                            val origEngine = chain.proceed() as? String
+                            if (preserveMainRouteThreadLocal.get() == true) {
+                                ModuleLogger.i("Route", "Preserve engine=$origEngine for native/memory route")
+                                return@intercept origEngine
+                            }
+                            if (uiAgentHelper()) {
+                                ModuleLogger.i("Route", "Preserve engine=$origEngine for UIAgent/controlApp")
+                                return@intercept origEngine
+                            }
+                            val cfg = loadConfig()
+                            val mode = getCurrentAiModeName()
+                            val resolved = cfg.resolveForMode(mode)
+                            if (resolved != null && origEngine != "miclaw_v2") {
+                                ModuleLogger.i("Route", "Engine override [$mode]: $origEngine -> miclaw_v2")
+                                return@intercept "miclaw_v2"
+                            }
+                            origEngine
+                        }
+                        val sig = resolverMethod.parameterTypes.joinToString(",") { it.simpleName }
+                        ModuleLogger.i("Route", "Hooked engineResolver: ${resolverMethod.declaringClass.name}.${resolverMethod.name}($sig)")
                     }
-                    if (uiAgentHelper()) {
-                        ModuleLogger.i("Route", "Preserve engine=$origEngine for UIAgent/controlApp")
-                        return@intercept origEngine
-                    }
-                    val cfg = loadConfig()
-                    val mode = getCurrentAiModeName()
-                    val resolved = cfg.resolveForMode(mode)
-                    if (resolved != null && origEngine != "miclaw_v2") {
-                        ModuleLogger.i("Route", "Engine override [$mode]: $origEngine -> miclaw_v2")
-                        return@intercept "miclaw_v2"
-                    }
-                    origEngine
                 }
                 IntegrityRegistry.record(
                     "05_engine_route",
@@ -447,7 +336,7 @@ class XiaoAiOpenAiModule : XposedModule() {
             IntegrityRegistry.record(
                 "05_engine_route",
                 "内置兼容引擎路由 (miclaw_v2)",
-                "e51.b0.resolveEngineId",
+                "DexKit:engine_resolver",
                 HookState.FAILED,
                 "未找到 resolveEngineId"
             )
@@ -491,7 +380,7 @@ class XiaoAiOpenAiModule : XposedModule() {
             IntegrityRegistry.record(
                 "06_dyn_llm",
                 "内置多协议客户端 (DynLlmClient)",
-                "qm.c.streamCompletion",
+                "DexKit:dyn_llm_stream",
                 HookState.FAILED,
                 "核心 LLM 配置类或路由方法定位失败"
             )
@@ -513,13 +402,13 @@ class XiaoAiOpenAiModule : XposedModule() {
                 }
             }
 
-            hook(dynLlmLocated.method).intercept { chain ->
+            if (hookedMethods.add(dynLlmLocated.method)) hook(dynLlmLocated.method).intercept { chain ->
                 val cfg = loadConfig()
                 ModuleLogger.loggingEnabled = cfg.loggingEnabled
                 val rawMode = getCurrentAiModeName()
                 val isVoiceRequest = voiceOverlayRouter.consumePendingVoiceLlmRequest()
                 val modeName = if (isVoiceRequest) "VOICE" else rawMode
-                val modeCfg = if (isVoiceRequest) cfg.resolveForVoice(rawMode) else cfg.resolveForMode(rawMode)
+                val modeCfg = if (isVoiceRequest) cfg.resolveForVoice() else cfg.resolveForMode(rawMode)
 
                 if (modeCfg == null) {
                     IntegrityRegistry.lastAiMode = modeName
@@ -527,13 +416,17 @@ class XiaoAiOpenAiModule : XposedModule() {
                     IntegrityRegistry.lastModel = "official"
                     IntegrityRegistry.lastThinking = "-"
                     IntegrityRegistry.lastRequestTime = System.currentTimeMillis()
-                    ModuleLogger.i("LLM", "Mode=$modeName -> official passthrough")
+                    ModuleLogger.i("LLM", "Mode=$modeName (raw=$rawMode, voice=$isVoiceRequest) enabled=${cfg.enabled} providers=${cfg.providers.size} -> official passthrough")
                     return@intercept chain.proceed()
                 }
 
                 val orig = chain.getArg(2) ?: return@intercept chain.proceed()
                 val origSysPrompt = accessor.getSystemPrompt(orig)
-                val mergedSysPrompt = PromptUtils.applySystemPrompt(origSysPrompt, cfg.systemPromptMode, cfg.systemPrompt)
+                val mergedSysPrompt = PromptUtils.applyPromptReplace(
+                    origSysPrompt,
+                    modeCfg.promptReplaceEnabled,
+                    modeCfg.promptReplaceText
+                )
                 val normalizedBase = UrlUtils.normalizeBaseUrl(modeCfg.baseUrl, modeCfg.provider)
                 val enableThinking = modeCfg.thinking != ConfigKeys.THINKING_OFF
 
@@ -556,17 +449,17 @@ class XiaoAiOpenAiModule : XposedModule() {
                 )
 
                 IntegrityRegistry.lastAiMode = modeName
-                IntegrityRegistry.lastProvider = modeCfg.provider
+                IntegrityRegistry.lastProvider = "${modeCfg.providerName} (${modeCfg.provider})"
                 IntegrityRegistry.lastModel = modeCfg.model
                 IntegrityRegistry.lastThinking = modeCfg.thinking
                 IntegrityRegistry.lastRequestTime = System.currentTimeMillis()
 
                 ModuleLogger.i(
                     "LLM",
-                    "Mode=$modeName provider=${modeCfg.provider} model=${modeCfg.model} thinking=${modeCfg.thinking} promptMode=${cfg.systemPromptMode} base=$normalizedBase"
+                    "Mode=$modeName provider=${modeCfg.providerName}(${modeCfg.provider}) model=${modeCfg.model} thinking=${modeCfg.thinking} promptReplace=${modeCfg.promptReplaceEnabled} base=$normalizedBase"
                 )
                 if (cfg.debugToast) {
-                    showToast("[$modeName] ${modeCfg.provider} · ${modeCfg.model}")
+                    showToast("[$modeName] ${modeCfg.providerName} · ${modeCfg.model}")
                 }
 
                 val args = chain.args.toTypedArray()
@@ -579,7 +472,7 @@ class XiaoAiOpenAiModule : XposedModule() {
                 "内置多协议客户端 (DynLlmClient)",
                 dynLlmLocated.detail,
                 if (llmCfgLocated.usedFallback || dynLlmLocated.usedFallback) HookState.FALLBACK else HookState.OK,
-                "支持 OpenAI Chat / Responses / Anthropic 与系统提示词定制"
+                "支持 OpenAI Chat / Responses / Anthropic 与提示词替换"
             )
         } catch (t: Throwable) {
             ModuleLogger.e("LLM", "Failed to hook DynLlmClient.streamCompletion", t)

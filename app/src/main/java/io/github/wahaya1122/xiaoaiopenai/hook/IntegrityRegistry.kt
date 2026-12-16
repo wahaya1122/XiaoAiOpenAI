@@ -1,7 +1,6 @@
 package io.github.wahaya1122.xiaoaiopenai.hook
 
 import io.github.wahaya1122.xiaoaiopenai.BuildConfig
-import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -22,9 +21,6 @@ data class HookRecord(
 )
 
 object IntegrityRegistry {
-    private const val MAX_IPC_LOG_LINES = 120
-    private const val MAX_IPC_LOG_BYTES = 48 * 1024
-
     private val records = ConcurrentHashMap<String, HookRecord>()
 
     @Volatile
@@ -34,7 +30,7 @@ object IntegrityRegistry {
     var hostPackageVersion: String = "unknown"
 
     @Volatile
-    var dexKitStatus: String = "待命（主路径优先）"
+    var dexKitStatus: String = "待命（纯 DexKit + 缓存）"
 
     @Volatile
     var lastAiMode: String = "-"
@@ -79,22 +75,6 @@ object IntegrityRegistry {
             hooksArr.put(obj)
         }
         root.put("hooks", hooksArr)
-
-        val recentLogs = ModuleLogger.getRecentLogs().takeLast(MAX_IPC_LOG_LINES)
-        val boundedLogs = ArrayList<String>(recentLogs.size)
-        var totalBytes = 0
-        for (line in recentLogs.asReversed()) {
-            val clipped = if (line.length > 512) line.take(512) + "…" else line
-            val bytes = clipped.toByteArray(Charsets.UTF_8).size
-            if (totalBytes + bytes > MAX_IPC_LOG_BYTES) break
-            boundedLogs.add(clipped)
-            totalBytes += bytes
-        }
-        val logsArr = JSONArray()
-        for (line in boundedLogs.asReversed()) {
-            logsArr.put(line)
-        }
-        root.put("logs", logsArr)
         return root.toString()
     }
 }

@@ -10,13 +10,10 @@ import org.junit.Test
 class PromptUtilsTest {
 
     @Test
-    fun applySystemPrompt_handlesAllModes() {
-        assertEquals("orig", PromptUtils.applySystemPrompt("orig", ConfigKeys.PROMPT_KEEP, "custom"))
-        assertEquals("custom", PromptUtils.applySystemPrompt("orig", ConfigKeys.PROMPT_REPLACE, "custom"))
-        assertEquals("orig\n\ncustom", PromptUtils.applySystemPrompt("orig", ConfigKeys.PROMPT_APPEND, "  custom  "))
-        assertEquals("custom\n\norig", PromptUtils.applySystemPrompt("orig", ConfigKeys.PROMPT_PREPEND, "  custom  "))
-        assertEquals("custom", PromptUtils.applySystemPrompt("   ", ConfigKeys.PROMPT_APPEND, "custom"))
-        assertEquals("orig", PromptUtils.applySystemPrompt("orig", ConfigKeys.PROMPT_APPEND, "   "))
+    fun applyPromptReplace_handlesEnabledAndBlankCases() {
+        assertEquals("orig", PromptUtils.applyPromptReplace("orig", replaceEnabled = false, replaceText = "custom"))
+        assertEquals("  custom  ", PromptUtils.applyPromptReplace("orig", replaceEnabled = true, replaceText = "  custom  "))
+        assertEquals("", PromptUtils.applyPromptReplace("orig", replaceEnabled = true, replaceText = ""))
     }
 
     @Test
