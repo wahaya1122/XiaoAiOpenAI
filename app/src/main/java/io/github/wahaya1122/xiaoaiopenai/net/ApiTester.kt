@@ -2,6 +2,7 @@ package io.github.wahaya1122.xiaoaiopenai.net
 
 import io.github.wahaya1122.xiaoaiopenai.config.ConfigKeys
 import io.github.wahaya1122.xiaoaiopenai.config.ModeModelConfig
+import io.github.wahaya1122.xiaoaiopenai.util.UrlUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -9,7 +10,6 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
-import java.net.URI
 import java.net.URL
 
 data class TestResult(
@@ -25,7 +25,7 @@ object ApiTester {
         if (cfg.model.isBlank()) {
             return@withContext TestResult(false, "请先填写模型名称")
         }
-        val endpoint = buildEndpoint(cfg.baseUrl, cfg.provider)
+        val endpoint = UrlUtils.buildEndpoint(cfg.baseUrl, cfg.provider)
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -63,36 +63,6 @@ object ApiTester {
             TestResult(false, "请求异常：${t.javaClass.simpleName}: ${t.message}")
         } finally {
             conn?.disconnect()
-        }
-    }
-
-    private fun buildEndpoint(rawBase: String, provider: String): String {
-        var url = rawBase.trim().trimEnd('/')
-        if (url.isEmpty()) {
-            url = if (provider == ConfigKeys.PROVIDER_ANTHROPIC) {
-                ConfigKeys.DEFAULT_ANTHROPIC_URL
-            } else {
-                ConfigKeys.DEFAULT_OPENAI_URL
-            }
-        }
-        val path = try {
-            URI(url).path ?: ""
-        } catch (_: Throwable) {
-            ""
-        }
-        return when (provider) {
-            ConfigKeys.PROVIDER_ANTHROPIC -> {
-                url = url.removeSuffix("/v1/messages").removeSuffix("/messages").trimEnd('/')
-                if (path.isEmpty() || path == "/") "$url/v1/messages" else "$url/messages"
-            }
-            ConfigKeys.PROVIDER_OPENAI_RESPONSES -> {
-                url = url.removeSuffix("/responses").trimEnd('/')
-                if (path.isEmpty() || path == "/") "$url/v1/responses" else "$url/responses"
-            }
-            else -> {
-                url = url.removeSuffix("/chat/completions").trimEnd('/')
-                if (path.isEmpty() || path == "/") "$url/v1/chat/completions" else "$url/chat/completions"
-            }
         }
     }
 

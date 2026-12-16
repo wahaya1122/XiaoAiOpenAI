@@ -7,12 +7,15 @@ object ConfigKeys {
     const val ACTION_STATUS_REPLY = "io.github.wahaya1122.xiaoaiopenai.ACTION_STATUS_REPLY"
     const val ACTION_CLEAR_LOGS = "io.github.wahaya1122.xiaoaiopenai.ACTION_CLEAR_LOGS"
     const val EXTRA_STATUS_JSON = "status_json"
+    const val EXTRA_IPC_TOKEN = "ipc_token"
 
     // Global
     const val KEY_ENABLED = "enabled"
     const val KEY_LOGGING_ENABLED = "logging_enabled"
     const val KEY_DEBUG_TOAST = "debug_toast"
     const val KEY_HOOK_VOICE_OVERLAY = "hook_voice_overlay"
+    const val KEY_ANTHROPIC_FORCE_TEMP_ONE = "anthropic_force_temp_one"
+    const val KEY_IPC_TOKEN = "ipc_token"
 
     // System Prompt
     const val KEY_SYSTEM_PROMPT_MODE = "system_prompt_mode" // keep, append, prepend, replace
@@ -99,6 +102,8 @@ data class ModuleConfig(
     val loggingEnabled: Boolean = true,
     val debugToast: Boolean = false,
     val hookVoiceOverlay: Boolean = true,
+    val anthropicForceTempOne: Boolean = true,
+    val ipcToken: String = "",
     val systemPromptMode: String = ConfigKeys.PROMPT_KEEP,
     val systemPrompt: String = "",
     val expert: ModeModelConfig = ModeModelConfig(

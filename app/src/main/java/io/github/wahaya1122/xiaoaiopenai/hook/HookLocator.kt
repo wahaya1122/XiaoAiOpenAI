@@ -34,10 +34,44 @@ object HookLocator {
     @Volatile
     private var dexKitAttempted: Boolean = false
 
-    fun initSession(apkPath: String?) {
+    fun initSession(apkPath: String?, dataDir: String? = null) {
         hostApkPath = apkPath
         dexKitAttempted = false
         dexKitBridge = null
+        DexKitCache.init(apkPath, dataDir)
+    }
+
+    private inline fun withClassCache(
+        cacheKey: String,
+        cl: ClassLoader,
+        validator: (Class<*>) -> Boolean,
+        scan: (DexKitBridge) -> Class<*>?
+    ): LocatedClass? {
+        DexKitCache.getCachedClass(cacheKey, cl)?.takeIf(validator)?.let {
+            IntegrityRegistry.dexKitStatus = "已命中持久化缓存"
+            return LocatedClass(it, true, "cache:${it.name}")
+        }
+        val dk = getDexKit() ?: return null
+        val found = scan(dk)?.takeIf(validator) ?: return null
+        DexKitCache.putClass(cacheKey, found)
+        return LocatedClass(found, true, "dexkit:${found.name}")
+    }
+
+    private inline fun withMethodCache(
+        cacheKey: String,
+        cl: ClassLoader,
+        validator: (Method) -> Boolean = { true },
+        scan: (DexKitBridge) -> Method?
+    ): LocatedMethod? {
+        DexKitCache.getCachedMethod(cacheKey, cl)?.takeIf(validator)?.let {
+            IntegrityRegistry.dexKitStatus = "已命中持久化缓存"
+            return LocatedMethod(it, true, "cache:${it.declaringClass.name}.${it.name}")
+        }
+        val dk = getDexKit() ?: return null
+        val found = scan(dk)?.takeIf(validator) ?: return null
+        found.isAccessible = true
+        DexKitCache.putMethod(cacheKey, found)
+        return LocatedMethod(found, true, "dexkit:${found.declaringClass.name}.${found.name}")
     }
 
     fun closeSession() {
@@ -131,23 +165,18 @@ object HookLocator {
         tryLoadClass(cl, "sm.a")?.takeIf(validator)?.let {
             return LocatedClass(it, false, "primary:sm.a")
         }
-        getDexKit()?.let { dk ->
+        withClassCache("llm_config", cl, validator) { dk ->
             try {
-                val res = dk.findClass {
+                dk.findClass {
                     matcher {
                         usingStrings("LLMConfig(model=", "enableThinking=")
                     }
-                }.firstOrNull()
-                if (res != null) {
-                    val cls = res.getInstance(cl)
-                    if (validator(cls)) {
-                        return LocatedClass(cls, true, "dexkit:${cls.name}")
-                    }
-                }
+                }.firstOrNull()?.getInstance(cl)
             } catch (t: Throwable) {
                 ModuleLogger.w("DexKit", "locateLlmConfigClass error: ${t.message}")
+                null
             }
-        }
+        }?.let { return it }
         return locateClass(cl, "sm.a", obfuscatedAlphabetNames("sm"), validator)
     }
 
@@ -158,25 +187,20 @@ object HookLocator {
         tryLoadClass(cl, "sm.f")?.takeIf(validator)?.let {
             return LocatedClass(it, false, "primary:sm.f")
         }
-        getDexKit()?.let { dk ->
+        withClassCache("provider_compat", cl, validator) { dk ->
             try {
-                val res = dk.findClass {
+                dk.findClass {
                     matcher {
                         methods {
                             add { name = "getThinkingFormat" }
                         }
                     }
-                }.firstOrNull()
-                if (res != null) {
-                    val cls = res.getInstance(cl)
-                    if (validator(cls)) {
-                        return LocatedClass(cls, true, "dexkit:${cls.name}")
-                    }
-                }
+                }.firstOrNull()?.getInstance(cl)
             } catch (t: Throwable) {
                 ModuleLogger.w("DexKit", "locateProviderCompatClass error: ${t.message}")
+                null
             }
-        }
+        }?.let { return it }
         return locateClass(cl, "sm.f", obfuscatedAlphabetNames("sm"), validator)
     }
 
@@ -691,9 +715,9 @@ object HookLocator {
         tryLoadClass(cl, "com.xiaomi.voiceassist.baselibrary.uiagent.b")?.takeIf(validator)?.let {
             return LocatedClass(it, false, "primary:com.xiaomi.voiceassist.baselibrary.uiagent.b")
         }
-        getDexKit()?.let { dk ->
+        withClassCache("uiagent_state", cl, validator) { dk ->
             try {
-                val cData = dk.findClass {
+                dk.findClass {
                     matcher {
                         methods {
                             add {
@@ -706,15 +730,12 @@ object HookLocator {
                             }
                         }
                     }
-                }.firstOrNull()
-                if (cData != null) {
-                    val cls = cData.getInstance(cl)
-                    return LocatedClass(cls, true, "dexkit:${cls.name}")
-                }
+                }.firstOrNull()?.getInstance(cl)
             } catch (t: Throwable) {
                 ModuleLogger.w("DexKit", "locateUiAgentStateClass error: ${t.message}")
+                null
             }
-        }
+        }?.let { return it }
         return null
     }
 

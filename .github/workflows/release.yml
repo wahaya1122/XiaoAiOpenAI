@@ -40,7 +40,7 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          gradle assembleDebug assembleRelease --no-daemon
+          gradle testDebugUnitTest assembleDebug assembleRelease --no-daemon
 
       - name: Prepare release assets
         id: meta
@@ -61,7 +61,7 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag_name }}
           name: XiaoAiOpenAI ${{ steps.meta.outputs.tag_name }}
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
           files: |
             dist/XiaoAiOpenAI-v${{ steps.meta.outputs.version_name }}-release.apk
             dist/XiaoAiOpenAI-v${{ steps.meta.outputs.version_name }}-debug.apk
@@ -82,6 +82,6 @@ jobs:
           gh release create "$XPOSED_TAG" \
             --repo "$XPOSED_REPO" \
             --title "$VERSION_NAME" \
-            --notes "XiaoAiOpenAI v${VERSION_NAME}" \
+            --notes-file RELEASE_NOTES.md \
             "dist/XiaoAiOpenAI-v${VERSION_NAME}-release.apk" \
             "dist/XiaoAiOpenAI-v${VERSION_NAME}-debug.apk"

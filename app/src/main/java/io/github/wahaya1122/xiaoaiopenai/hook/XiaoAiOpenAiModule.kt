@@ -10,16 +10,17 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
-import io.github.wahaya1122.xiaoaiopenai.config.ConfigKeys
-import io.github.wahaya1122.xiaoaiopenai.config.ModeModelConfig
-import io.github.wahaya1122.xiaoaiopenai.config.ModuleConfig
-import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
+import io.github.wahaya1122.xiaoaiopenai.BuildConfig
+import io.github.wahaya1122.xiaoaiopenai.config.ConfigKeys
+import io.github.wahaya1122.xiaoaiopenai.config.ConfigRepository
+import io.github.wahaya1122.xiaoaiopenai.config.ModuleConfig
+import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
+import io.github.wahaya1122.xiaoaiopenai.util.PromptUtils
+import io.github.wahaya1122.xiaoaiopenai.util.UrlUtils
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
-import java.net.URI
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 class XiaoAiOpenAiModule : XposedModule() {
@@ -32,26 +33,21 @@ class XiaoAiOpenAiModule : XposedModule() {
 
         private val mainHandler = Handler(Looper.getMainLooper())
         private val receiverRegistered = AtomicBoolean(false)
-        private val thinkingByConfigId = ConcurrentHashMap<Int, String>()
-        private val isInVoiceOverlay = ThreadLocal.withInitial { false }
 
         @Volatile
         private var aiModeMethod: Method? = null
-
-        @Volatile
-        private var pendingVoiceUntilMs: Long = 0L
-
-        @Volatile
-        private var pendingVoiceAsrUntilMs: Long = 0L
-
-        @Volatile
-        private var lastVoiceIntent: Intent? = null
-
-        @Volatile
-        private var lastEngineManager: Any? = null
-
-        private val hookedMainStartSpeech = AtomicBoolean(false)
     }
+
+    private val voiceOverlayRouter by lazy {
+        VoiceOverlayRouter(
+            module = this,
+            mainHandler = mainHandler,
+            loadConfig = ::loadConfig,
+            getCurrentAiModeName = ::getCurrentAiModeName
+        )
+    }
+
+    private val thinkingParamsHook by lazy { ThinkingParamsHook(this) }
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
         if (param.packageName != TARGET_PKG || !param.isFirstPackage) return
@@ -61,22 +57,22 @@ class XiaoAiOpenAiModule : XposedModule() {
         val cfg = loadConfig()
         ModuleLogger.loggingEnabled = cfg.loggingEnabled
         if (cfg.debugToast) {
-            showToast("XiaoAiOpenAI v2.2.2 已加载")
+            showToast("XiaoAiOpenAI v${BuildConfig.VERSION_NAME} 已加载")
         }
 
-        HookLocator.initSession(param.applicationInfo?.sourceDir)
+        HookLocator.initSession(param.applicationInfo.sourceDir, param.applicationInfo.dataDir)
         try {
-            hookApplicationLifecycle(cl)
+            hookApplicationLifecycle()
             hookVoiceSettingsEntry(cl)
             hookModeRouting(cl)
-            hookVoiceOverlayRoute(cl)
+            voiceOverlayRouter.install(cl)
             hookBuiltInLlmPipeline(cl)
         } finally {
             HookLocator.closeSession()
         }
     }
 
-    private fun hookApplicationLifecycle(cl: ClassLoader) {
+    private fun hookApplicationLifecycle() {
         try {
             val mOnCreate = Application::class.java.getDeclaredMethod("onCreate")
             hook(mOnCreate).intercept { chain ->
@@ -100,7 +96,7 @@ class XiaoAiOpenAiModule : XposedModule() {
                 "宿主生命周期与 IPC 状态通道",
                 "android.app.Application.onCreate",
                 HookState.OK,
-                "已挂载日志与状态广播接收器"
+                "已挂载日志与状态广播接收器（Token 鉴权）"
             )
         } catch (t: Throwable) {
             ModuleLogger.e("Init", "Failed to hook Application.onCreate", t)
@@ -117,12 +113,19 @@ class XiaoAiOpenAiModule : XposedModule() {
     private fun registerStatusReceiver(app: Application) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                when (intent?.action) {
-                    ConfigKeys.ACTION_QUERY_STATUS -> sendStatusReply(app)
+                val action = intent?.action ?: return
+                val expectedToken = loadConfig().ipcToken
+                val incomingToken = intent.getStringExtra(ConfigKeys.EXTRA_IPC_TOKEN).orEmpty()
+                if (expectedToken.isNotEmpty() && incomingToken != expectedToken) {
+                    ModuleLogger.w("IPC", "Rejected unauthorized broadcast action=$action")
+                    return
+                }
+                when (action) {
+                    ConfigKeys.ACTION_QUERY_STATUS -> sendStatusReply(app, expectedToken)
                     ConfigKeys.ACTION_CLEAR_LOGS -> {
                         ModuleLogger.clear()
                         ModuleLogger.i("Log", "Logs cleared by module UI")
-                        sendStatusReply(app)
+                        sendStatusReply(app, expectedToken)
                     }
                 }
             }
@@ -139,10 +142,13 @@ class XiaoAiOpenAiModule : XposedModule() {
         }
     }
 
-    private fun sendStatusReply(context: Context) {
+    private fun sendStatusReply(context: Context, ipcToken: String) {
         try {
             val reply = Intent(ConfigKeys.ACTION_STATUS_REPLY).apply {
                 setPackage(MODULE_PKG)
+                if (ipcToken.isNotEmpty()) {
+                    putExtra(ConfigKeys.EXTRA_IPC_TOKEN, ipcToken)
+                }
                 putExtra(ConfigKeys.EXTRA_STATUS_JSON, IntegrityRegistry.toStatusJson())
             }
             context.sendBroadcast(reply)
@@ -412,7 +418,6 @@ class XiaoAiOpenAiModule : XposedModule() {
         }
     }
 
-
     private fun initUiAgentStateChecker(cl: ClassLoader): () -> Boolean {
         val located = HookLocator.locateUiAgentStateClass(cl) ?: return { false }
         return try {
@@ -441,138 +446,6 @@ class XiaoAiOpenAiModule : XposedModule() {
         }
     }
 
-    private fun hookVoiceOverlayRoute(cl: ClassLoader) {
-        val voiceStart = HookLocator.locateVoiceSpeechStart(cl)
-        if (voiceStart == null) {
-            IntegrityRegistry.record(
-                "10_voice_overlay",
-                "长按电源键 / 语音浮层路由",
-                "p31.p1.O",
-                HookState.FAILED,
-                "未定位到语音入口方法"
-            )
-            return
-        }
-        val engineMgrCls = voiceStart.method.declaringClass
-        val getEngine = HookLocator.locateGetEngineMethod(cl, engineMgrCls)
-        val asrCallback = HookLocator.locateVoiceAsrCallback(cl, engineMgrCls)
-        val textQueryStart = HookLocator.locateTextQueryStart(cl, engineMgrCls)
-
-        if (getEngine == null || asrCallback == null || textQueryStart == null) {
-            IntegrityRegistry.record(
-                "10_voice_overlay",
-                "长按电源键 / 语音浮层路由",
-                "p31.p1.O/m/onResults/Q",
-                HookState.FAILED,
-                "语音 ASR 桥接方法定位不完整"
-            )
-            return
-        }
-
-        try {
-            // 1. Intercept p31.p1.O(str, intent): keep main ASR audio pipeline, force startSpeech -> startAsr
-            hook(voiceStart.method).intercept { chain ->
-                val cfg = loadConfig()
-                val mode = getCurrentAiModeName()
-                val intent = chain.getArg(1) as? Intent
-                if (intent != null && cfg.resolveForVoice(mode) != null) {
-                    lastVoiceIntent = Intent(intent)
-                    lastEngineManager = chain.thisObject
-                    pendingVoiceAsrUntilMs = System.currentTimeMillis() + 30_000L
-                    isInVoiceOverlay.set(true)
-                    try {
-                        return@intercept chain.proceed()
-                    } finally {
-                        isInVoiceOverlay.set(false)
-                    }
-                }
-                chain.proceed()
-            }
-
-            // 2. Lazily hook main engine's startSpeech(requestInfo) to call startAsr(requestInfo) during voice overlay
-            hook(getEngine.method).intercept { chain ->
-                val engine = chain.proceed()
-                if (isInVoiceOverlay.get() == true && chain.getArg(0) == "main" && engine != null) {
-                    if (hookedMainStartSpeech.compareAndSet(false, true)) {
-                        try {
-                            val startSpeechMethod = engine.javaClass.methods.firstOrNull {
-                                it.name == "startSpeech" && it.parameterCount == 1
-                            }
-                            val startAsrMethod = engine.javaClass.methods.firstOrNull {
-                                it.name == "startAsr" && it.parameterCount == 1
-                            }
-                            if (startSpeechMethod != null && startAsrMethod != null) {
-                                hook(startSpeechMethod).intercept { spChain ->
-                                    if (isInVoiceOverlay.get() == true) {
-                                        ModuleLogger.i("VoiceRoute", "Switching main startSpeech -> startAsr (ASR only)")
-                                        return@intercept startAsrMethod.invoke(spChain.thisObject, spChain.getArg(0))
-                                    }
-                                    spChain.proceed()
-                                }
-                            }
-                        } catch (t: Throwable) {
-                            ModuleLogger.e("VoiceRoute", "Failed hooking main startSpeech", t)
-                        }
-                    }
-                }
-                engine
-            }
-
-            // 3. When main ASR finishes onResults(bVar), forward recognized text to miclaw_v2 via Q(intent, null)
-            hook(asrCallback.method).intercept { chain ->
-                val bVar = chain.getArg(0)
-                val res = chain.proceed()
-                if (bVar != null && System.currentTimeMillis() <= pendingVoiceAsrUntilMs) {
-                    val query = try {
-                        bVar.javaClass.getMethod("getQuery").invoke(bVar) as? String
-                    } catch (_: Throwable) {
-                        null
-                    }
-                    if (!query.isNullOrBlank()) {
-                        pendingVoiceAsrUntilMs = 0L
-                        val mgr = lastEngineManager
-                        val baseIntent = lastVoiceIntent
-                        if (mgr != null && baseIntent != null) {
-                            pendingVoiceUntilMs = System.currentTimeMillis() + 30_000L
-                            val textIntent = Intent(baseIntent).apply {
-                                putExtra("assist_query", query)
-                                putExtra("xiaoai_claw_agent_id", "miclaw_v2")
-                                removeExtra("engine_route_mode")
-                            }
-                            ModuleLogger.i("VoiceRoute", "ASR final -> miclaw_v2 text query (len=${query.length})")
-                            mainHandler.post {
-                                try {
-                                    textQueryStart.method.invoke(mgr, textIntent, null)
-                                } catch (t: Throwable) {
-                                    ModuleLogger.e("VoiceRoute", "Failed dispatching voice query to miclaw_v2", t)
-                                }
-                            }
-                        }
-                    }
-                }
-                res
-            }
-
-            val anyFallback = voiceStart.usedFallback || getEngine.usedFallback || asrCallback.usedFallback || textQueryStart.usedFallback
-            IntegrityRegistry.record(
-                "10_voice_overlay",
-                "长按电源键 / 语音浮层路由",
-                "${voiceStart.detail} -> ${asrCallback.detail}",
-                if (anyFallback) HookState.FALLBACK else HookState.OK,
-                "主引擎 ASR 拾音 + miclaw_v2 多协议模型回答"
-            )
-        } catch (t: Throwable) {
-            ModuleLogger.e("VoiceRoute", "Failed to hook voice overlay", t)
-            IntegrityRegistry.record(
-                "10_voice_overlay",
-                "长按电源键 / 语音浮层路由",
-                voiceStart.detail,
-                HookState.FAILED,
-                t.message ?: "hook error"
-            )
-        }
-    }
-
     private fun hookBuiltInLlmPipeline(cl: ClassLoader) {
         val llmCfgLocated = HookLocator.locateLlmConfigClass(cl)
         val compatLocated = HookLocator.locateProviderCompatClass(cl)
@@ -591,23 +464,7 @@ class XiaoAiOpenAiModule : XposedModule() {
 
         val clsLlmConfig = llmCfgLocated.clazz
         try {
-            val fModel = clsLlmConfig.getDeclaredField("a").apply { isAccessible = true }
-            val fTemp = clsLlmConfig.getDeclaredField("b").apply { isAccessible = true }
-            val fMaxTokens = clsLlmConfig.getDeclaredField("c").apply { isAccessible = true }
-            val fTopP = clsLlmConfig.getDeclaredField("d").apply { isAccessible = true }
-            val fBaseUrl = clsLlmConfig.getDeclaredField("e").apply { isAccessible = true }
-            val fModelProviderId = clsLlmConfig.getDeclaredField("f").apply { isAccessible = true }
-            val fSystemPrompt = clsLlmConfig.getDeclaredField("g").apply { isAccessible = true }
-            val fApiKey = clsLlmConfig.getDeclaredField("h").apply { isAccessible = true }
-            val fEnableThinking = clsLlmConfig.getDeclaredField("i").apply { isAccessible = true }
-            val fProvider = clsLlmConfig.getDeclaredField("j").apply { isAccessible = true }
-            val fModelId = clsLlmConfig.getDeclaredField("k").apply { isAccessible = true }
-            val fFlagL = clsLlmConfig.getDeclaredField("l").apply { isAccessible = true }
-            val fCompat = clsLlmConfig.getDeclaredField("m").apply { isAccessible = true }
-            val fBilling = clsLlmConfig.getDeclaredField("n").apply { isAccessible = true }
-            val fIsFirst = clsLlmConfig.getDeclaredField("o").apply { isAccessible = true }
-
-            val ctorLlmConfig = clsLlmConfig.constructors.first { it.parameterCount == 15 }
+            val accessor = LlmConfigAccessor(clsLlmConfig)
             val defaultVisionCompat = compatLocated?.clazz?.let { compatCls ->
                 try {
                     compatCls.getDeclaredConstructor(
@@ -624,10 +481,7 @@ class XiaoAiOpenAiModule : XposedModule() {
                 val cfg = loadConfig()
                 ModuleLogger.loggingEnabled = cfg.loggingEnabled
                 val rawMode = getCurrentAiModeName()
-                val isVoiceRequest = System.currentTimeMillis() <= pendingVoiceUntilMs
-                if (isVoiceRequest) {
-                    pendingVoiceUntilMs = 0L
-                }
+                val isVoiceRequest = voiceOverlayRouter.consumePendingVoiceLlmRequest()
                 val modeName = if (isVoiceRequest) "VOICE" else rawMode
                 val modeCfg = if (isVoiceRequest) cfg.resolveForVoice(rawMode) else cfg.resolveForMode(rawMode)
 
@@ -642,33 +496,28 @@ class XiaoAiOpenAiModule : XposedModule() {
                 }
 
                 val orig = chain.getArg(2) ?: return@intercept chain.proceed()
-                val origSysPrompt = (fSystemPrompt.get(orig) as? String).orEmpty()
-                val mergedSysPrompt = applySystemPrompt(origSysPrompt, cfg.systemPromptMode, cfg.systemPrompt)
-                val normalizedBase = normalizeBaseUrl(modeCfg.baseUrl, modeCfg.provider)
+                val origSysPrompt = accessor.getSystemPrompt(orig)
+                val mergedSysPrompt = PromptUtils.applySystemPrompt(origSysPrompt, cfg.systemPromptMode, cfg.systemPrompt)
+                val normalizedBase = UrlUtils.normalizeBaseUrl(modeCfg.baseUrl, modeCfg.provider)
                 val enableThinking = modeCfg.thinking != ConfigKeys.THINKING_OFF
 
-                val newCfg = ctorLlmConfig.newInstance(
-                    modeCfg.model,
-                    modeCfg.temperature,
-                    fMaxTokens.get(orig),
-                    fTopP.get(orig),
-                    normalizedBase,
-                    fModelProviderId.get(orig),
-                    mergedSysPrompt,
-                    modeCfg.apiKey,
-                    enableThinking,
-                    modeCfg.provider,
-                    fModelId.get(orig),
-                    fFlagL.get(orig),
-                    defaultVisionCompat ?: fCompat.get(orig),
-                    fBilling.get(orig),
-                    fIsFirst.get(orig)
+                val newCfg = accessor.cloneWithOverrides(
+                    orig = orig,
+                    model = modeCfg.model,
+                    temperature = modeCfg.temperature,
+                    baseUrl = normalizedBase,
+                    systemPrompt = mergedSysPrompt,
+                    apiKey = modeCfg.apiKey,
+                    enableThinking = enableThinking,
+                    provider = modeCfg.provider,
+                    providerCompat = defaultVisionCompat
                 )
 
-                if (thinkingByConfigId.size > 200) {
-                    thinkingByConfigId.clear()
-                }
-                thinkingByConfigId[System.identityHashCode(newCfg)] = modeCfg.thinking
+                thinkingParamsHook.recordConfigMeta(
+                    configObj = newCfg,
+                    level = modeCfg.thinking,
+                    anthropicForceTempOne = cfg.anthropicForceTempOne
+                )
 
                 IntegrityRegistry.lastAiMode = modeName
                 IntegrityRegistry.lastProvider = modeCfg.provider
@@ -708,186 +557,8 @@ class XiaoAiOpenAiModule : XposedModule() {
         }
 
         if (compatLocated != null) {
-            hookThinkingParams(cl, clsLlmConfig, compatLocated.clazz)
+            thinkingParamsHook.install(cl, clsLlmConfig, compatLocated.clazz)
         }
-    }
-
-    private fun hookThinkingParams(
-        cl: ClassLoader,
-        clsLlmConfig: Class<*>,
-        clsProviderCompat: Class<*>
-    ) {
-        // 1. OpenAI Chat Completions (qm.i.r)
-        val openAiThinking = HookLocator.locateOpenAiClientThinking(cl, clsLlmConfig, clsProviderCompat)
-        val respThinking = HookLocator.locateResponsesClientThinking(cl, clsLlmConfig, clsProviderCompat)
-        val inferredBuilder = openAiThinking?.method?.parameterTypes?.getOrNull(0)
-            ?: respThinking?.method?.parameterTypes?.getOrNull(0)
-        val jsonClasses = HookLocator.locateJsonBuilderClasses(cl, inferredBuilder)
-        val u92wClass = jsonClasses?.builderClass
-        val u92kClass = jsonClasses?.helperClass
-        if (openAiThinking != null && u92kClass != null) {
-            try {
-                val putStr = u92kClass.getMethod("put", u92wClass, String::class.java, String::class.java)
-                hook(openAiThinking.method).intercept { chain ->
-                    val res = chain.proceed()
-                    val wVar = chain.getArg(0)
-                    val aVar = chain.getArg(2)
-                    val level = resolveThinkingLevel(aVar)
-                    if (wVar != null && level in listOf(ConfigKeys.THINKING_LOW, ConfigKeys.THINKING_MEDIUM, ConfigKeys.THINKING_HIGH)) {
-                        putStr.invoke(null, wVar, "reasoning_effort", level)
-                        ModuleLogger.i("Thinking", "OpenAI reasoning_effort=$level")
-                    }
-                    res
-                }
-                IntegrityRegistry.record(
-                    "07_think_openai",
-                    "OpenAI Chat 思考强度控制",
-                    openAiThinking.detail,
-                    if (openAiThinking.usedFallback) HookState.FALLBACK else HookState.OK,
-                    "注入 reasoning_effort (low/medium/high)"
-                )
-            } catch (t: Throwable) {
-                IntegrityRegistry.record(
-                    "07_think_openai",
-                    "OpenAI Chat 思考强度控制",
-                    openAiThinking.detail,
-                    HookState.FAILED,
-                    t.message ?: "hook error"
-                )
-            }
-        } else {
-            IntegrityRegistry.record(
-                "07_think_openai",
-                "OpenAI Chat 思考强度控制",
-                "qm.i.r",
-                HookState.FAILED,
-                "未定位到 OpenAIClient 思考参数方法"
-            )
-        }
-
-        // 2. OpenAI Responses API (qm.j.G)
-        if (respThinking != null && u92kClass != null && u92wClass != null) {
-            try {
-                val putStr = u92kClass.getMethod("put", u92wClass, String::class.java, String::class.java)
-                val wCtor = u92wClass.getConstructor()
-                val wBuild = u92wClass.getMethod("build")
-                val jsonElemCls = Class.forName("kotlinx.serialization.json.JsonElement", false, cl)
-                val wPutElem = u92wClass.getMethod("put", String::class.java, jsonElemCls)
-
-                hook(respThinking.method).intercept { chain ->
-                    val res = chain.proceed()
-                    val wVar = chain.getArg(0)
-                    val aVar = chain.getArg(2)
-                    val level = resolveThinkingLevel(aVar)
-                    if (wVar != null && level != null) {
-                        val effort = if (level == ConfigKeys.THINKING_OFF) "none" else level
-                        val subBuilder = wCtor.newInstance()
-                        putStr.invoke(null, subBuilder, "effort", effort)
-                        wPutElem.invoke(wVar, "reasoning", wBuild.invoke(subBuilder))
-                        ModuleLogger.i("Thinking", "Responses reasoning.effort=$effort")
-                    }
-                    res
-                }
-                IntegrityRegistry.record(
-                    "08_think_responses",
-                    "OpenAI Responses 思考强度控制",
-                    respThinking.detail,
-                    if (respThinking.usedFallback) HookState.FALLBACK else HookState.OK,
-                    "注入 reasoning.effort (none/low/medium/high)"
-                )
-            } catch (t: Throwable) {
-                IntegrityRegistry.record(
-                    "08_think_responses",
-                    "OpenAI Responses 思考强度控制",
-                    respThinking.detail,
-                    HookState.FAILED,
-                    t.message ?: "hook error"
-                )
-            }
-        } else {
-            IntegrityRegistry.record(
-                "08_think_responses",
-                "OpenAI Responses 思考强度控制",
-                "qm.j.G",
-                HookState.FAILED,
-                "未定位到 OpenAIResponsesClient 思考参数方法"
-            )
-        }
-
-        // 3. Anthropic Messages API (qm.b.j)
-        val anthropicReq = HookLocator.locateAnthropicBuildRequest(cl, clsLlmConfig)
-        if (anthropicReq != null && u92kClass != null && u92wClass != null) {
-            try {
-                val putStr = u92kClass.getMethod("put", u92wClass, String::class.java, String::class.java)
-                val putNum = u92kClass.getMethod("put", u92wClass, String::class.java, Number::class.java)
-                val wCtor = u92wClass.getConstructor()
-                val wBuild = u92wClass.getMethod("build")
-                val jsonElemCls = Class.forName("kotlinx.serialization.json.JsonElement", false, cl)
-                val jsonObjCls = Class.forName("kotlinx.serialization.json.JsonObject", false, cl)
-                val wPutElem = u92wClass.getMethod("put", String::class.java, jsonElemCls)
-
-                hook(anthropicReq.method).intercept { chain ->
-                    val origObj = chain.proceed() ?: return@intercept null
-                    val aVar = chain.getArg(0)
-                    val level = resolveThinkingLevel(aVar)
-                    if (level !in listOf(ConfigKeys.THINKING_LOW, ConfigKeys.THINKING_MEDIUM, ConfigKeys.THINKING_HIGH)) {
-                        return@intercept origObj
-                    }
-                    val budget = when (level) {
-                        ConfigKeys.THINKING_LOW -> 1024
-                        ConfigKeys.THINKING_MEDIUM -> 4096
-                        ConfigKeys.THINKING_HIGH -> 16384
-                        else -> 4096
-                    }
-                    @Suppress("UNCHECKED_CAST")
-                    val origMap = origObj as? Map<String, Any?> ?: return@intercept origObj
-                    val rootBuilder = wCtor.newInstance()
-                    for ((k, v) in origMap) {
-                        if (k == "temperature" || k == "thinking") continue
-                        if (v != null) {
-                            wPutElem.invoke(rootBuilder, k, v)
-                        }
-                    }
-                    putNum.invoke(null, rootBuilder, "temperature", 1.0)
-                    val thinkBuilder = wCtor.newInstance()
-                    putStr.invoke(null, thinkBuilder, "type", "enabled")
-                    putNum.invoke(null, thinkBuilder, "budget_tokens", budget)
-                    wPutElem.invoke(rootBuilder, "thinking", wBuild.invoke(thinkBuilder))
-                    ModuleLogger.i("Thinking", "Anthropic thinking budget_tokens=$budget")
-                    jsonObjCls.cast(wBuild.invoke(rootBuilder))
-                }
-                IntegrityRegistry.record(
-                    "09_think_anthropic",
-                    "Anthropic 协议与扩展思考支持",
-                    anthropicReq.detail,
-                    if (anthropicReq.usedFallback) HookState.FALLBACK else HookState.OK,
-                    "注入 thinking.budget_tokens 并自动校正 temperature=1.0"
-                )
-            } catch (t: Throwable) {
-                IntegrityRegistry.record(
-                    "09_think_anthropic",
-                    "Anthropic 协议与扩展思考支持",
-                    anthropicReq.detail,
-                    HookState.FAILED,
-                    t.message ?: "hook error"
-                )
-            }
-        } else {
-            IntegrityRegistry.record(
-                "09_think_anthropic",
-                "Anthropic 协议与扩展思考支持",
-                "qm.b.j",
-                HookState.FAILED,
-                "未定位到 AnthropicClient 请求构建方法"
-            )
-        }
-    }
-
-    private fun resolveThinkingLevel(llmConfigObj: Any?): String? {
-        if (llmConfigObj != null) {
-            thinkingByConfigId[System.identityHashCode(llmConfigObj)]?.let { return it }
-        }
-        return IntegrityRegistry.lastThinking.takeIf { it != "-" }
     }
 
     private fun getCurrentAiModeName(): String {
@@ -902,57 +573,6 @@ class XiaoAiOpenAiModule : XposedModule() {
         }
     }
 
-    private fun applySystemPrompt(original: String, mode: String, custom: String): String {
-        val trimmedCustom = custom.trim()
-        return when (mode) {
-            ConfigKeys.PROMPT_REPLACE -> custom
-            ConfigKeys.PROMPT_APPEND -> when {
-                trimmedCustom.isEmpty() -> original
-                original.isBlank() -> trimmedCustom
-                else -> "$original\n\n$trimmedCustom"
-            }
-            ConfigKeys.PROMPT_PREPEND -> when {
-                trimmedCustom.isEmpty() -> original
-                original.isBlank() -> trimmedCustom
-                else -> "$trimmedCustom\n\n$original"
-            }
-            else -> original
-        }
-    }
-
-    private fun normalizeBaseUrl(raw: String, provider: String): String {
-        var url = raw.trim().trimEnd('/')
-        if (url.isEmpty()) {
-            return if (provider == ConfigKeys.PROVIDER_ANTHROPIC) {
-                ConfigKeys.DEFAULT_ANTHROPIC_URL
-            } else {
-                ConfigKeys.DEFAULT_OPENAI_URL
-            }
-        }
-        if (provider == ConfigKeys.PROVIDER_ANTHROPIC) {
-            url = url.removeSuffix("/v1/messages").removeSuffix("/messages").trimEnd('/')
-            val path = try {
-                URI(url).path ?: ""
-            } catch (_: Throwable) {
-                ""
-            }
-            if (path.isEmpty() || path == "/") {
-                url = "$url/v1"
-            }
-            return url
-        }
-        url = url.removeSuffix("/chat/completions").removeSuffix("/responses").trimEnd('/')
-        val path = try {
-            URI(url).path ?: ""
-        } catch (_: Throwable) {
-            ""
-        }
-        if (path.isEmpty() || path == "/") {
-            url = "$url/v1"
-        }
-        return url
-    }
-
     private fun loadConfig(): ModuleConfig {
         val prefs = try {
             getRemotePreferences(ConfigKeys.PREFS_NAME)
@@ -960,49 +580,7 @@ class XiaoAiOpenAiModule : XposedModule() {
             Log.e(TAG, "getRemotePreferences failed", t)
             return ModuleConfig()
         }
-
-        fun readMode(prefix: String, defaultThinking: String): ModeModelConfig {
-            val provider = prefs.getString("${prefix}_provider", ConfigKeys.PROVIDER_OPENAI)
-                ?: ConfigKeys.PROVIDER_OPENAI
-            val defaultUrl = if (provider == ConfigKeys.PROVIDER_ANTHROPIC) {
-                ConfigKeys.DEFAULT_ANTHROPIC_URL
-            } else {
-                ConfigKeys.DEFAULT_OPENAI_URL
-            }
-            val defaultModel = if (provider == ConfigKeys.PROVIDER_ANTHROPIC) {
-                ConfigKeys.DEFAULT_ANTHROPIC_MODEL
-            } else {
-                ConfigKeys.DEFAULT_MODEL
-            }
-            val tempStr = prefs.getString("${prefix}_temp", ConfigKeys.DEFAULT_TEMP) ?: ConfigKeys.DEFAULT_TEMP
-            return ModeModelConfig(
-                enabled = prefs.getBoolean("${prefix}_enabled", true),
-                provider = provider,
-                baseUrl = prefs.getString("${prefix}_base_url", defaultUrl) ?: defaultUrl,
-                apiKey = prefs.getString("${prefix}_api_key", "") ?: "",
-                model = prefs.getString("${prefix}_model", defaultModel) ?: defaultModel,
-                thinking = prefs.getString("${prefix}_thinking", defaultThinking) ?: defaultThinking,
-                temperature = tempStr.toDoubleOrNull()?.coerceIn(0.0, 2.0) ?: 0.7
-            )
-        }
-
-        return ModuleConfig(
-            enabled = prefs.getBoolean(ConfigKeys.KEY_ENABLED, true),
-            loggingEnabled = prefs.getBoolean(ConfigKeys.KEY_LOGGING_ENABLED, true),
-            debugToast = prefs.getBoolean(ConfigKeys.KEY_DEBUG_TOAST, false),
-            hookVoiceOverlay = prefs.getBoolean(ConfigKeys.KEY_HOOK_VOICE_OVERLAY, true),
-            systemPromptMode = prefs.getString(ConfigKeys.KEY_SYSTEM_PROMPT_MODE, ConfigKeys.PROMPT_KEEP)
-                ?: ConfigKeys.PROMPT_KEEP,
-            systemPrompt = prefs.getString(ConfigKeys.KEY_SYSTEM_PROMPT, "") ?: "",
-            expert = readMode("expert", ConfigKeys.THINKING_MEDIUM),
-            quick = readMode("quick", ConfigKeys.THINKING_OFF),
-            autoStrategy = prefs.getString(ConfigKeys.KEY_AUTO_STRATEGY, ConfigKeys.AUTO_FOLLOW_EXPERT)
-                ?: ConfigKeys.AUTO_FOLLOW_EXPERT,
-            autoCustom = readMode("auto", ConfigKeys.THINKING_MEDIUM),
-            voiceStrategy = prefs.getString(ConfigKeys.KEY_VOICE_STRATEGY, ConfigKeys.VOICE_FOLLOW_CURRENT)
-                ?: ConfigKeys.VOICE_FOLLOW_CURRENT,
-            voiceCustom = readMode("voice", ConfigKeys.THINKING_OFF)
-        )
+        return ConfigRepository.load(prefs)
     }
 
     private fun showToast(msg: String) {
