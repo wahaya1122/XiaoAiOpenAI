@@ -61,7 +61,7 @@ class XiaoAiOpenAiModule : XposedModule() {
         val cfg = loadConfig()
         ModuleLogger.loggingEnabled = cfg.loggingEnabled
         if (cfg.debugToast) {
-            showToast("XiaoAiOpenAI v2.2.0 已加载")
+            showToast("XiaoAiOpenAI v2.2.1 已加载")
         }
 
         HookLocator.initSession(param.applicationInfo?.sourceDir)
@@ -323,10 +323,16 @@ class XiaoAiOpenAiModule : XposedModule() {
             )
         }
 
+        val uiAgentHelper = initUiAgentStateChecker(cl)
+
         val forceMain = HookLocator.locateForceMainCheck(cl)
         if (forceMain != null) {
             try {
                 hook(forceMain.method).intercept { chain ->
+                    if (uiAgentHelper()) {
+                        ModuleLogger.i("Route", "Preserve FORCE_MAIN for UIAgent/controlApp")
+                        return@intercept chain.proceed()
+                    }
                     val cfg = loadConfig()
                     val mode = getCurrentAiModeName()
                     if (cfg.resolveForMode(mode) != null) {
@@ -365,10 +371,14 @@ class XiaoAiOpenAiModule : XposedModule() {
         if (engineResolver != null) {
             try {
                 hook(engineResolver.method).intercept { chain ->
+                    val origEngine = chain.proceed() as? String
+                    if (uiAgentHelper()) {
+                        ModuleLogger.i("Route", "Preserve engine=$origEngine for UIAgent/controlApp")
+                        return@intercept origEngine
+                    }
                     val cfg = loadConfig()
                     val mode = getCurrentAiModeName()
                     val resolved = cfg.resolveForMode(mode)
-                    val origEngine = chain.proceed() as? String
                     if (resolved != null && origEngine != "miclaw_v2") {
                         ModuleLogger.i("Route", "Engine override [$mode]: $origEngine -> miclaw_v2")
                         return@intercept "miclaw_v2"
@@ -402,6 +412,34 @@ class XiaoAiOpenAiModule : XposedModule() {
         }
     }
 
+
+    private fun initUiAgentStateChecker(cl: ClassLoader): () -> Boolean {
+        val located = HookLocator.locateUiAgentStateClass(cl) ?: return { false }
+        return try {
+            val cls = located.clazz
+            val instanceField = cls.declaredFields.firstOrNull {
+                it.type == cls && java.lang.reflect.Modifier.isStatic(it.modifiers)
+            } ?: cls.getDeclaredField("a")
+            val instance = instanceField.apply { isAccessible = true }.get(null)
+            val mIsAiBotControl = cls.getMethod("isAiBotControl")
+            val mIsInUiAgentState = cls.getMethod("isInUiAgentState")
+            ModuleLogger.i("Route", "UIAgent state checker ready: ${located.detail}")
+            val checker: () -> Boolean = {
+                try {
+                    val botCtrl = (mIsAiBotControl.invoke(instance) as? Boolean) == true
+                    val inUiAgent = (mIsInUiAgentState.invoke(instance) as? Boolean) == true
+                    botCtrl || inUiAgent
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            checker
+        } catch (t: Throwable) {
+            ModuleLogger.w("Route", "initUiAgentStateChecker failed: ${t.message}")
+            val fallback: () -> Boolean = { false }
+            fallback
+        }
+    }
 
     private fun hookVoiceOverlayRoute(cl: ClassLoader) {
         val voiceStart = HookLocator.locateVoiceSpeechStart(cl)
@@ -570,6 +608,17 @@ class XiaoAiOpenAiModule : XposedModule() {
             val fIsFirst = clsLlmConfig.getDeclaredField("o").apply { isAccessible = true }
 
             val ctorLlmConfig = clsLlmConfig.constructors.first { it.parameterCount == 15 }
+            val defaultVisionCompat = compatLocated?.clazz?.let { compatCls ->
+                try {
+                    compatCls.getDeclaredConstructor(
+                        Boolean::class.javaPrimitiveType,
+                        String::class.java,
+                        Boolean::class.javaPrimitiveType
+                    ).newInstance(false, null, true)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
 
             hook(dynLlmLocated.method).intercept { chain ->
                 val cfg = loadConfig()
@@ -611,7 +660,7 @@ class XiaoAiOpenAiModule : XposedModule() {
                     modeCfg.provider,
                     fModelId.get(orig),
                     fFlagL.get(orig),
-                    fCompat.get(orig),
+                    defaultVisionCompat ?: fCompat.get(orig),
                     fBilling.get(orig),
                     fIsFirst.get(orig)
                 )

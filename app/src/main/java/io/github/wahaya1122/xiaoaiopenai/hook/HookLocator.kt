@@ -683,6 +683,41 @@ object HookLocator {
         return null
     }
 
+    fun locateUiAgentStateClass(cl: ClassLoader): LocatedClass? {
+        val validator: (Class<*>) -> Boolean = { cls ->
+            cls.declaredMethods.any { it.name == "isAiBotControl" && it.parameterCount == 0 } &&
+                cls.declaredMethods.any { it.name == "isInUiAgentState" && it.parameterCount == 0 }
+        }
+        tryLoadClass(cl, "com.xiaomi.voiceassist.baselibrary.uiagent.b")?.takeIf(validator)?.let {
+            return LocatedClass(it, false, "primary:com.xiaomi.voiceassist.baselibrary.uiagent.b")
+        }
+        getDexKit()?.let { dk ->
+            try {
+                val cData = dk.findClass {
+                    matcher {
+                        methods {
+                            add {
+                                name = "isAiBotControl"
+                                paramCount = 0
+                            }
+                            add {
+                                name = "isInUiAgentState"
+                                paramCount = 0
+                            }
+                        }
+                    }
+                }.firstOrNull()
+                if (cData != null) {
+                    val cls = cData.getInstance(cl)
+                    return LocatedClass(cls, true, "dexkit:${cls.name}")
+                }
+            } catch (t: Throwable) {
+                ModuleLogger.w("DexKit", "locateUiAgentStateClass error: ${t.message}")
+            }
+        }
+        return null
+    }
+
     fun locateVoiceSettingFragment(cl: ClassLoader): LocatedMethod? {
         val cls = tryLoadClass(cl, "com.xiaomi.voiceassistant.settings.mvi.MiuiVoiceSettingFragment")
             ?: run {
