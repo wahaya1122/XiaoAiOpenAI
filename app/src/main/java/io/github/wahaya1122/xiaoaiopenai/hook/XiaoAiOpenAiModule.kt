@@ -61,7 +61,7 @@ class XiaoAiOpenAiModule : XposedModule() {
         val cfg = loadConfig()
         ModuleLogger.loggingEnabled = cfg.loggingEnabled
         if (cfg.debugToast) {
-            showToast("XiaoAiOpenAI v2.2.1 已加载")
+            showToast("XiaoAiOpenAI v2.2.2 已加载")
         }
 
         HookLocator.initSession(param.applicationInfo?.sourceDir)
@@ -614,7 +614,7 @@ class XiaoAiOpenAiModule : XposedModule() {
                         Boolean::class.javaPrimitiveType,
                         String::class.java,
                         Boolean::class.javaPrimitiveType
-                    ).newInstance(false, null, true)
+                    ).newInstance(false, "custom", true)
                 } catch (_: Throwable) {
                     null
                 }
