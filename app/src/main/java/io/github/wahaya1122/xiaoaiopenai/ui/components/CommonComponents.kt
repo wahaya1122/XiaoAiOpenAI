@@ -56,7 +56,7 @@ data class NavTabItem(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AdaptiveScaffold(
+fun AppScaffold(
     title: String,
     subtitle: String? = null,
     tabs: List<NavTabItem>,
@@ -111,7 +111,7 @@ fun AdaptiveScaffold(
 }
 
 @Composable
-fun AdaptiveCard(
+fun SurfaceCard(
     modifier: Modifier = Modifier,
     containerColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
@@ -119,11 +119,9 @@ fun AdaptiveCard(
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = if (containerColor != null) {
-            CardDefaults.elevatedCardColors(containerColor = containerColor)
-        } else {
-            CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-        }
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = containerColor ?: MaterialTheme.colorScheme.surfaceContainerLow
+        )
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -134,7 +132,7 @@ fun AdaptiveCard(
 }
 
 @Composable
-fun AdaptiveText(
+fun AppText(
     text: String,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
@@ -171,15 +169,7 @@ fun successColor(): Color = if (LocalIsDarkTheme.current) Color(0xFF6DD58C) else
 fun errorColor(): Color = MaterialTheme.colorScheme.error
 
 @Composable
-fun AdaptiveSwitch(
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Switch(checked = checked, onCheckedChange = onCheckedChange)
-}
-
-@Composable
-fun AdaptivePrimaryButton(
+fun PrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -195,7 +185,7 @@ fun AdaptivePrimaryButton(
 }
 
 @Composable
-fun AdaptiveTonalButton(
+fun TonalButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -212,7 +202,7 @@ fun AdaptiveTonalButton(
 }
 
 @Composable
-fun AdaptiveOutlinedButton(
+fun OutlinedActionButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -229,7 +219,7 @@ fun AdaptiveOutlinedButton(
 }
 
 @Composable
-fun AdaptiveTextField(
+fun AppTextField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
@@ -256,7 +246,7 @@ fun AdaptiveTextField(
 }
 
 @Composable
-fun AdaptiveChip(
+fun SelectableChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -285,7 +275,7 @@ fun AdaptiveChip(
             .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
-        AdaptiveText(
+        AppText(
             text = label,
             fontSize = 12,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -296,7 +286,7 @@ fun AdaptiveChip(
 }
 
 @Composable
-fun AdaptiveDialog(
+fun AppDialog(
     title: String,
     onDismiss: () -> Unit,
     confirmText: String? = null,
@@ -341,12 +331,12 @@ fun SwitchSettingRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            AdaptiveText(title, fontSize = 15, fontWeight = FontWeight.Medium)
+            AppText(title, fontSize = 15, fontWeight = FontWeight.Medium)
             if (!subtitle.isNullOrBlank()) {
-                AdaptiveText(subtitle, fontSize = 12, color = secondaryTextColor())
+                AppText(subtitle, fontSize = 12, color = secondaryTextColor())
             }
         }
-        AdaptiveSwitch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -376,20 +366,20 @@ fun ClickableSettingRow(
             Spacer(Modifier.width(12.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
-            AdaptiveText(title, fontSize = 15, fontWeight = FontWeight.Medium)
+            AppText(title, fontSize = 15, fontWeight = FontWeight.Medium)
             if (!subtitle.isNullOrBlank()) {
-                AdaptiveText(subtitle, fontSize = 12, color = secondaryTextColor())
+                AppText(subtitle, fontSize = 12, color = secondaryTextColor())
             }
         }
         if (!trailingText.isNullOrBlank()) {
-            AdaptiveText(trailingText, fontSize = 13, color = accentColor(), fontWeight = FontWeight.Medium)
+            AppText(trailingText, fontSize = 13, color = accentColor(), fontWeight = FontWeight.Medium)
         }
     }
 }
 
 @Composable
 fun SectionHeader(title: String, topPadding: Dp = 4.dp) {
-    AdaptiveText(
+    AppText(
         text = title,
         modifier = Modifier.padding(start = 4.dp, top = topPadding),
         fontSize = 13,

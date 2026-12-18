@@ -1,41 +1,4 @@
 <resources>
     <string name="app_name">小爱多协议 AI 桥接</string>
-    <string name="top_bar_title">小爱多协议 AI 桥接</string>
-    <string name="top_bar_subtitle">v%1$s · 专家 / 快速 / 自动 / 语音独立配置</string>
-    <string name="btn_save">保存</string>
-    <string name="btn_save_dirty">保存 *</string>
-
-    <string name="status_host_disconnected">未连接（请先唤醒一次超级小爱）</string>
     <string name="status_framework_missing">未检测到 LSPosed 服务</string>
-    <string name="status_dexkit_standby">待命</string>
-
-    <string name="section_status">运行状态与 Hook 完整性</string>
-    <string name="section_global">全局与系统提示词</string>
-    <string name="section_mode_config">模式独立模型配置</string>
-    <string name="section_logs">模块运行日志</string>
-
-    <string name="switch_enable_module">启用第三方 API 接管</string>
-    <string name="switch_enable_module_desc">关闭后所有模式均直接透传给小米官方模型</string>
-    <string name="switch_voice_overlay">长按电源键 / 语音浮层走第三方模型</string>
-    <string name="switch_voice_overlay_desc">由主引擎拾音并转交下方「语音」模式配置的模型回答</string>
-    <string name="switch_anthropic_temp">Anthropic 思考时强制 temperature = 1.0</string>
-    <string name="switch_anthropic_temp_desc">官方 Claude 扩展思考要求为 1.0；部分第三方兼容端点可关闭以保留自定义温度</string>
-    <string name="switch_logging">记录模块运行日志</string>
-    <string name="switch_debug_toast">调试 Toast 提示</string>
-
-    <string name="label_api_key">API Key</string>
-    <string name="btn_show_key">显示</string>
-    <string name="btn_hide_key">隐藏</string>
-    <string name="btn_test_conn">测试连接</string>
-    <string name="btn_testing">测试中...</string>
-
-    <string name="dialog_unsaved_title">有未保存的修改</string>
-    <string name="dialog_unsaved_msg">当前配置尚未保存，直接退出将丢失修改。是否保存后再退出？</string>
-    <string name="dialog_save_and_exit">保存并退出</string>
-    <string name="dialog_discard_and_exit">放弃并退出</string>
-    <string name="dialog_cancel">取消</string>
-
-    <string name="toast_saved_remote">已保存至 LSPosed 远程配置，新对话立即生效</string>
-    <string name="toast_saved_local">已保存至本地配置（等待 LSPosed 服务激活）</string>
-    <string name="toast_logs_copied">已复制日志</string>
 </resources>

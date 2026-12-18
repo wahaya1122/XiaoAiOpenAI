@@ -12,7 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import io.github.wahaya1122.xiaoaiopenai.config.ConfigKeys
+import io.github.wahaya1122.xiaoaiopenai.domain.ThemeMode
 
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
@@ -48,14 +48,14 @@ private val FallbackDarkColors = darkColorScheme(
 
 @Composable
 fun XiaoAiTheme(
-    themeMode: Int,
+    themeMode: ThemeMode,
     dynamicColor: Boolean,
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
-        ConfigKeys.THEME_LIGHT -> false
-        ConfigKeys.THEME_DARK -> true
-        else -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     val context = LocalContext.current
     val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

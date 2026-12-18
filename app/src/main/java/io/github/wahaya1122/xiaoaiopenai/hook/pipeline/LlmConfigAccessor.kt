@@ -1,4 +1,4 @@
-package io.github.wahaya1122.xiaoaiopenai.hook
+package io.github.wahaya1122.xiaoaiopenai.hook.pipeline
 
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
@@ -42,11 +42,9 @@ class LlmConfigAccessor(private val clsLlmConfig: Class<*>) {
     }
 
     private fun findGetter(methodName: String, fallbackField: String): Reader {
-        val m = try {
+        val m = runCatching {
             clsLlmConfig.getDeclaredMethod(methodName).apply { isAccessible = true }
-        } catch (_: Throwable) {
-            null
-        }
+        }.getOrNull()
         if (m != null) return Reader.MethodReader(m)
         val f = clsLlmConfig.getDeclaredField(fallbackField).apply { isAccessible = true }
         return Reader.FieldReader(f)

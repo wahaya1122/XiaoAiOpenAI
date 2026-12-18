@@ -1,29 +1,25 @@
 package io.github.wahaya1122.xiaoaiopenai.util
 
-import io.github.wahaya1122.xiaoaiopenai.config.ConfigKeys
+import io.github.wahaya1122.xiaoaiopenai.domain.Protocol
 import java.net.URI
 
 object UrlUtils {
 
-    fun normalizeBaseUrl(raw: String, provider: String): String {
+    fun normalizeBaseUrl(raw: String, protocol: Protocol): String {
         var url = raw.trim().trimEnd('/')
         if (url.isEmpty()) {
-            url = if (provider == ConfigKeys.PROVIDER_ANTHROPIC) {
-                ConfigKeys.DEFAULT_ANTHROPIC_URL
-            } else {
-                ConfigKeys.DEFAULT_OPENAI_URL
-            }
+            url = protocol.defaultBaseUrl
         }
-        url = when (provider) {
-            ConfigKeys.PROVIDER_ANTHROPIC ->
+        url = when (protocol) {
+            Protocol.ANTHROPIC ->
                 url.removeSuffix("/v1/messages").removeSuffix("/messages").trimEnd('/')
-            ConfigKeys.PROVIDER_OPENAI_RESPONSES ->
+            Protocol.OPENAI_RESPONSES ->
                 url.removeSuffix("/v1/responses").removeSuffix("/responses").trimEnd('/')
-            else ->
+            Protocol.OPENAI_CHAT ->
                 url.removeSuffix("/v1/chat/completions").removeSuffix("/chat/completions").trimEnd('/')
         }
         val path = try {
-            URI(url).path ?: ""
+            URI(url).path.orEmpty()
         } catch (_: Throwable) {
             ""
         }
@@ -33,12 +29,16 @@ object UrlUtils {
         return url
     }
 
-    fun buildEndpoint(rawBase: String, provider: String): String {
-        val base = normalizeBaseUrl(rawBase, provider).trimEnd('/')
-        return when (provider) {
-            ConfigKeys.PROVIDER_ANTHROPIC -> "$base/messages"
-            ConfigKeys.PROVIDER_OPENAI_RESPONSES -> "$base/responses"
-            else -> "$base/chat/completions"
+    fun buildEndpoint(rawBase: String, protocol: Protocol): String {
+        val base = normalizeBaseUrl(rawBase, protocol).trimEnd('/')
+        return when (protocol) {
+            Protocol.ANTHROPIC -> "$base/messages"
+            Protocol.OPENAI_RESPONSES -> "$base/responses"
+            Protocol.OPENAI_CHAT -> "$base/chat/completions"
         }
+    }
+
+    fun buildModelsEndpoint(rawBase: String, protocol: Protocol): String {
+        return "${normalizeBaseUrl(rawBase, protocol).trimEnd('/')}/models"
     }
 }

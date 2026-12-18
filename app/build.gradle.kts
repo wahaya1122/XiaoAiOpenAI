@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.wahaya1122.xiaoaiopenai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 241
-        versionName = "2.4.1"
+        versionCode = 250
+        versionName = "2.5.0"
     }
 
     signingConfigs {
@@ -68,8 +68,7 @@ kotlin {
     }
 }
 
-// Note: libxposed:service:102.0.0 and miuix:0.9.4 declare minCompileSdk=37 / AGP 9.1.0 in AAR metadata,
-// whereas AGP 8.10.1 supports up to compileSdk 36. Keep AarMetadata check disabled until AGP 9.1+ / SDK 37.
+// libxposed:service:102.0.0 declares minCompileSdk=37 in AAR metadata while AGP 8.10.1 targets compileSdk 36.
 tasks.matching { it.name.contains("AarMetadata") }.configureEach {
     enabled = false
 }
@@ -89,4 +88,5 @@ dependencies {
     implementation("org.luckypray:dexkit:2.2.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

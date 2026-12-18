@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,16 +35,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.wahaya1122.xiaoaiopenai.BuildConfig
-import io.github.wahaya1122.xiaoaiopenai.config.BridgeModeConfig
-import io.github.wahaya1122.xiaoaiopenai.config.ConfigKeys
-import io.github.wahaya1122.xiaoaiopenai.config.ModuleConfig
-import io.github.wahaya1122.xiaoaiopenai.hook.HookState
-import io.github.wahaya1122.xiaoaiopenai.ui.HostStatusSnapshot
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveCard
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveOutlinedButton
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveText
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveTonalButton
+import io.github.wahaya1122.xiaoaiopenai.data.HookState
+import io.github.wahaya1122.xiaoaiopenai.data.HostStatusSnapshot
+import io.github.wahaya1122.xiaoaiopenai.domain.BridgeMode
+import io.github.wahaya1122.xiaoaiopenai.domain.ModuleConfig
+import io.github.wahaya1122.xiaoaiopenai.ui.components.AppText
+import io.github.wahaya1122.xiaoaiopenai.ui.components.OutlinedActionButton
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SectionHeader
+import io.github.wahaya1122.xiaoaiopenai.ui.components.SurfaceCard
+import io.github.wahaya1122.xiaoaiopenai.ui.components.TonalButton
 import io.github.wahaya1122.xiaoaiopenai.ui.components.accentColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.errorColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.secondaryTextColor
@@ -82,119 +80,41 @@ fun HomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. KernelSU-style Hero Status Card
         item {
-            val isDark = LocalIsDarkTheme.current
-            val heroBg = when {
-                status.connected && failedCount == 0 ->
-                    if (isDark) Color(0xFF153424) else Color(0xFFDDF3E4)
-                status.connected && failedCount > 0 ->
-                    if (isDark) Color(0xFF3A2B12) else Color(0xFFFFF0D4)
-                xposedConnected ->
-                    if (isDark) Color(0xFF1D2C3F) else Color(0xFFDCEAFE)
-                else ->
-                    if (isDark) Color(0xFF3D1D1D) else Color(0xFFFCE3E3)
-            }
-            val heroIcon = when {
-                status.connected && failedCount == 0 -> Icons.Filled.CheckCircle
-                status.connected && failedCount > 0 -> Icons.Filled.Warning
-                xposedConnected -> Icons.Filled.Info
-                else -> Icons.Filled.Error
-            }
-            val heroTint = when {
-                status.connected && failedCount == 0 -> successColor()
-                status.connected && failedCount > 0 -> Color(0xFFD97706)
-                xposedConnected -> accentColor()
-                else -> errorColor()
-            }
-            val heroTitle = when {
-                status.connected && failedCount == 0 -> "模块运行正常"
-                status.connected && failedCount > 0 -> "部分 Hook 异常 ($failedCount 项)"
-                xposedConnected -> "等待宿主连接"
-                else -> "模块未激活"
-            }
-            val heroSubtitle = when {
-                status.connected -> "宿主：${status.hostVersion} · Hook $okCount/${status.hooks.size}"
-                xposedConnected -> "LSPosed 已连接，请打开一次超级小爱以同步状态"
-                else -> "请在 LSPosed 中勾选「超级小爱」作用域并重启宿主"
-            }
-
-            AdaptiveCard(containerColor = heroBg) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(heroTint.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = heroIcon,
-                            contentDescription = null,
-                            tint = heroTint,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        AdaptiveText(heroTitle, fontSize = 18, fontWeight = FontWeight.Bold)
-                        AdaptiveText(heroSubtitle, fontSize = 13, color = secondaryTextColor())
-                    }
-                }
-                HorizontalDivider(color = heroTint.copy(alpha = 0.18f))
-                InfoLine("模块版本", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                InfoLine("Xposed 框架", frameworkInfo)
-                InfoLine(
-                    "配置通道",
-                    if (usingRemotePrefs) "RemotePreferences (已同步)" else "本地回退存储"
-                )
-                InfoLine("DexKit 与缓存", status.dexKitStatus)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AdaptiveTonalButton(
-                        text = "刷新状态",
-                        onClick = onRefreshStatus,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AdaptiveTonalButton(
-                        text = "手动扫描",
-                        onClick = onRescanDexKit,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AdaptiveOutlinedButton(
-                        text = "清除缓存",
-                        onClick = onClearDexKitCache,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
+            HeroStatusCard(
+                xposedConnected = xposedConnected,
+                usingRemotePrefs = usingRemotePrefs,
+                frameworkInfo = frameworkInfo,
+                status = status,
+                okCount = okCount,
+                failedCount = failedCount,
+                onRefreshStatus = onRefreshStatus,
+                onRescanDexKit = onRescanDexKit,
+                onClearDexKitCache = onClearDexKitCache
+            )
         }
 
-        // 2. Bridge Mode Overview
         item {
             SectionHeader("模式桥接概览")
-            AdaptiveCard {
+            SurfaceCard {
                 InfoLine(
                     "全局总开关",
                     if (cfg.enabled) "已开启" else "已关闭（全部直连官方）",
                     valueColor = if (cfg.enabled) successColor() else secondaryTextColor()
                 )
-                ModeOverviewRow("语音模式", cfg, cfg.voice, enabledOverride = cfg.hookVoiceOverlay)
-                ModeOverviewRow("自动模式", cfg, cfg.auto)
-                ModeOverviewRow("快速模式", cfg, cfg.quick)
-                ModeOverviewRow("专家模式", cfg, cfg.expert)
+                BridgeMode.entries.forEach { mode ->
+                    ModeOverviewRow(
+                        label = mode.title,
+                        cfg = cfg,
+                        mode = mode
+                    )
+                }
             }
         }
 
-        // 3. Last Request Info
         item {
             SectionHeader("最近一次请求")
-            AdaptiveCard {
+            SurfaceCard {
                 val timeStr = if (status.lastRequestTime > 0L) {
                     SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(status.lastRequestTime))
                 } else {
@@ -208,22 +128,21 @@ fun HomeScreen(
             }
         }
 
-        // 4. Hook Health
         if (status.hooks.isNotEmpty()) {
             item {
                 SectionHeader("DexKit 定位与 Hook 健康度")
-                AdaptiveCard {
+                SurfaceCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AdaptiveText(
+                        AppText(
                             "共 ${status.hooks.size} 个挂载点（正常 $okCount · 失败 $failedCount）",
                             fontSize = 13,
                             color = secondaryTextColor()
                         )
-                        AdaptiveOutlinedButton(
+                        OutlinedActionButton(
                             text = if (expandHooks) "收起" else "展开详情",
                             onClick = { expandHooks = !expandHooks }
                         )
@@ -240,27 +159,112 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    )
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                     .padding(10.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    AdaptiveText(item.title, fontSize = 13, fontWeight = FontWeight.SemiBold)
-                                    AdaptiveText(item.state.name, fontSize = 12, fontWeight = FontWeight.Bold, color = stColor)
+                                    AppText(item.title, fontSize = 13, fontWeight = FontWeight.SemiBold)
+                                    AppText(item.state.name, fontSize = 12, fontWeight = FontWeight.Bold, color = stColor)
                                 }
-                                AdaptiveText(item.target, fontSize = 11, color = secondaryTextColor())
-                                AdaptiveText(item.detail, fontSize = 12, color = secondaryTextColor())
+                                AppText(item.target, fontSize = 11, color = secondaryTextColor())
+                                AppText(item.detail, fontSize = 12, color = secondaryTextColor())
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
 
+@Composable
+private fun HeroStatusCard(
+    xposedConnected: Boolean,
+    usingRemotePrefs: Boolean,
+    frameworkInfo: String,
+    status: HostStatusSnapshot,
+    okCount: Int,
+    failedCount: Int,
+    onRefreshStatus: () -> Unit,
+    onRescanDexKit: () -> Unit,
+    onClearDexKitCache: () -> Unit
+) {
+    val isDark = LocalIsDarkTheme.current
+    val heroBg = when {
+        status.connected && failedCount == 0 ->
+            if (isDark) Color(0xFF153424) else Color(0xFFDDF3E4)
+        status.connected && failedCount > 0 ->
+            if (isDark) Color(0xFF3A2B12) else Color(0xFFFFF0D4)
+        xposedConnected ->
+            if (isDark) Color(0xFF1D2C3F) else Color(0xFFDCEAFE)
+        else ->
+            if (isDark) Color(0xFF3D1D1D) else Color(0xFFFCE3E3)
+    }
+    val heroIcon = when {
+        status.connected && failedCount == 0 -> Icons.Filled.CheckCircle
+        status.connected && failedCount > 0 -> Icons.Filled.Warning
+        xposedConnected -> Icons.Filled.Info
+        else -> Icons.Filled.Error
+    }
+    val heroTint = when {
+        status.connected && failedCount == 0 -> successColor()
+        status.connected && failedCount > 0 -> Color(0xFFD97706)
+        xposedConnected -> accentColor()
+        else -> errorColor()
+    }
+    val heroTitle = when {
+        status.connected && failedCount == 0 -> "模块运行正常"
+        status.connected && failedCount > 0 -> "部分 Hook 异常 ($failedCount 项)"
+        xposedConnected -> "等待宿主连接"
+        else -> "模块未激活"
+    }
+    val heroSubtitle = when {
+        status.connected -> "宿主：${status.hostVersion} · Hook $okCount/${status.hooks.size}"
+        xposedConnected -> "LSPosed 已连接，请打开一次超级小爱以同步状态"
+        else -> "请在 LSPosed 中勾选「超级小爱」作用域并重启宿主"
+    }
+
+    SurfaceCard(containerColor = heroBg) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(heroTint.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = heroIcon,
+                    contentDescription = null,
+                    tint = heroTint,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                AppText(heroTitle, fontSize = 18, fontWeight = FontWeight.Bold)
+                AppText(heroSubtitle, fontSize = 13, color = secondaryTextColor())
+            }
+        }
+        HorizontalDivider(color = heroTint.copy(alpha = 0.18f))
+        InfoLine("模块版本", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        InfoLine("Xposed 框架", frameworkInfo)
+        InfoLine("配置通道", if (usingRemotePrefs) "RemotePreferences (已同步)" else "本地回退存储")
+        InfoLine("DexKit 与缓存", status.dexKitStatus)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TonalButton(text = "刷新状态", onClick = onRefreshStatus, modifier = Modifier.weight(1f))
+            TonalButton(text = "手动扫描", onClick = onRescanDexKit, modifier = Modifier.weight(1f))
+            OutlinedActionButton(text = "清除缓存", onClick = onClearDexKitCache, modifier = Modifier.weight(1f))
+        }
     }
 }
 
@@ -268,15 +272,16 @@ fun HomeScreen(
 private fun ModeOverviewRow(
     label: String,
     cfg: ModuleConfig,
-    modeCfg: BridgeModeConfig,
-    enabledOverride: Boolean = true
+    mode: BridgeMode
 ) {
+    val modeCfg = cfg.modeConfig(mode)
+    val enabledOverride = if (mode == BridgeMode.VOICE) cfg.hookVoiceOverlay else true
     val provider = cfg.findProvider(modeCfg.providerId)
-    val active = cfg.enabled && enabledOverride && modeCfg.enabled && provider != null && provider.isValid()
-    val modelText = modeCfg.model.ifBlank { provider?.models?.firstOrNull().orEmpty() }
+    val active = cfg.enabled && enabledOverride && modeCfg.enabled && provider != null && provider.isValid
+    val modelText = modeCfg.model.ifBlank { provider?.primaryModelOrEmpty().orEmpty() }
     val summary = when {
         !cfg.enabled || !enabledOverride || !modeCfg.enabled -> "官方直连"
-        provider == null || !provider.isValid() -> "已启用（未配置有效提供商）"
+        provider == null || !provider.isValid -> "已启用（未配置有效提供商）"
         modelText.isBlank() -> "${provider.name} · 未选模型"
         else -> "${provider.name} · $modelText"
     }
@@ -298,9 +303,9 @@ private fun InfoLine(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AdaptiveText(label, fontSize = 13, color = secondaryTextColor())
+        AppText(label, fontSize = 13, color = secondaryTextColor())
         Spacer(Modifier.width(12.dp))
-        AdaptiveText(
+        AppText(
             text = value,
             fontSize = 13,
             fontWeight = FontWeight.Medium,
@@ -309,4 +314,3 @@ private fun InfoLine(
         )
     }
 }
-

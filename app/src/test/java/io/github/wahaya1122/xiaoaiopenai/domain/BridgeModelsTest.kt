@@ -1,17 +1,17 @@
-package io.github.wahaya1122.xiaoaiopenai.config
+package io.github.wahaya1122.xiaoaiopenai.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ModuleConfigRoutingTest {
+class BridgeModelsTest {
 
     private val testProvider = ProviderConfig(
         id = "p1",
         name = "TestOpenAI",
-        protocol = ConfigKeys.PROVIDER_OPENAI,
-        baseUrl = ConfigKeys.DEFAULT_OPENAI_URL,
+        protocol = Protocol.OPENAI_CHAT,
+        baseUrl = Protocol.OPENAI_CHAT.defaultBaseUrl,
         apiKey = "sk-test",
         models = listOf("gpt-4o-mini", "gpt-4.1")
     )
@@ -20,7 +20,7 @@ class ModuleConfigRoutingTest {
         enabled = enabled,
         providerId = testProvider.id,
         model = model,
-        thinking = ConfigKeys.THINKING_MEDIUM,
+        thinking = ThinkingLevel.MEDIUM,
         temperature = 0.7
     )
 
@@ -37,6 +37,7 @@ class ModuleConfigRoutingTest {
         )
         val expertResolved = cfg.resolveForMode("EXPERT")!!
         assertEquals("expert-model", expertResolved.model)
+        assertEquals(Protocol.OPENAI_CHAT, expertResolved.protocol)
         assertTrue(expertResolved.promptReplaceEnabled)
         assertEquals("Global prompt", expertResolved.promptReplaceText)
 
@@ -57,5 +58,33 @@ class ModuleConfigRoutingTest {
         assertEquals("voice-model", cfg.resolveForVoice()?.model)
         assertNull(cfg.copy(hookVoiceOverlay = false).resolveForVoice())
         assertNull(cfg.copy(voice = readyBridge("voice-model", enabled = false)).resolveForVoice())
+    }
+
+    @Test
+    fun removeProvider_clearsBoundModesWithoutTouchingOthers() {
+        val otherProvider = testProvider.copy(id = "p2", name = "Anthropic", protocol = Protocol.ANTHROPIC)
+        val cfg = ModuleConfig(
+            enabled = true,
+            providers = listOf(testProvider, otherProvider),
+            voice = readyBridge("gpt-4o-mini"),
+            expert = BridgeModeConfig(enabled = true, providerId = "p2", model = "claude-sonnet-4")
+        )
+        val updated = cfg.removeProvider("p1")
+        assertEquals(listOf(otherProvider), updated.providers)
+        assertEquals("", updated.voice.providerId)
+        assertEquals("", updated.voice.model)
+        assertEquals("p2", updated.expert.providerId)
+        assertEquals("claude-sonnet-4", updated.expert.model)
+    }
+
+    @Test
+    fun enums_mapWireIdsReliably() {
+        assertEquals(Protocol.ANTHROPIC, Protocol.fromWireId("anthropic"))
+        assertEquals(Protocol.OPENAI_RESPONSES, Protocol.fromWireId("openai-responses"))
+        assertEquals(Protocol.OPENAI_CHAT, Protocol.fromWireId("unknown"))
+
+        assertEquals("none", ThinkingLevel.OFF.responsesEffort)
+        assertEquals("high", ThinkingLevel.HIGH.responsesEffort)
+        assertEquals(ThinkingLevel.LOW, ThinkingLevel.fromWireId("LOW"))
     }
 }

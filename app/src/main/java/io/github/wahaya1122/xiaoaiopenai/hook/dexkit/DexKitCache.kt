@@ -1,5 +1,6 @@
-package io.github.wahaya1122.xiaoaiopenai.hook
+package io.github.wahaya1122.xiaoaiopenai.hook.dexkit
 
+import io.github.wahaya1122.xiaoaiopenai.hook.ipc.IntegrityRegistry
 import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
 import java.io.File
 import java.io.RandomAccessFile
@@ -9,6 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 object DexKitCache {
     private const val CACHE_FILE_NAME = "xiaoai_openai_dexkit_cache.properties"
+    private const val LOCK_FILE_NAME = "xiaoai_openai_dexkit_cache.lock"
     private const val KEY_APK_FINGERPRINT = "__apk_fingerprint__"
 
     private val lock = Any()
@@ -45,7 +47,7 @@ object DexKitCache {
         val fingerprint = "${apkFile.length()}_${apkFile.lastModified()}"
         val filesDir = File(dataDir, "files").apply { mkdirs() }
         val file = File(filesDir, CACHE_FILE_NAME)
-        lockFile = File(filesDir, "xiaoai_openai_dexkit_cache.lock")
+        lockFile = File(filesDir, LOCK_FILE_NAME)
         synchronized(lock) {
             cacheFile = file
             withFileLock {
@@ -120,28 +122,23 @@ object DexKitCache {
         updateStatusSummary()
     }
 
-    fun clear(): Boolean {
-        return synchronized(lock) {
+    fun clear() {
+        synchronized(lock) {
             val fp = props.getProperty(KEY_APK_FINGERPRINT)
             props.clear()
             if (!fp.isNullOrBlank()) {
                 props.setProperty(KEY_APK_FINGERPRINT, fp)
             }
             val file = cacheFile
-            val deleted = withFileLock {
-                file?.let {
-                    try {
-                        it.delete()
-                    } catch (_: Throwable) {
-                        false
-                    }
-                } ?: false
+            withFileLock {
+                if (file != null && file.exists()) {
+                    runCatching { file.delete() }
+                }
             }
             cacheHits.set(0)
             scanWrites.set(0)
             IntegrityRegistry.dexKitStatus = "缓存已清除（待重新扫描）"
             ModuleLogger.i("DexKitCache", "Cache cleared by user")
-            deleted || true
         }
     }
 
@@ -162,10 +159,7 @@ object DexKitCache {
             try {
                 if (file.exists()) {
                     val diskProps = Properties()
-                    try {
-                        file.inputStream().use { diskProps.load(it) }
-                    } catch (_: Throwable) {
-                    }
+                    runCatching { file.inputStream().use { diskProps.load(it) } }
                     val fp = props.getProperty(KEY_APK_FINGERPRINT)
                     if (fp != null && diskProps.getProperty(KEY_APK_FINGERPRINT) == fp) {
                         for ((k, v) in props) {
@@ -175,7 +169,12 @@ object DexKitCache {
                         props.putAll(diskProps)
                     }
                 }
-                file.outputStream().use { props.store(it, "XiaoAiOpenAI DexKit Cache") }
+                val tmpFile = File(file.parentFile, "${file.name}.tmp")
+                tmpFile.outputStream().use { props.store(it, "XiaoAiOpenAI DexKit Cache") }
+                if (!tmpFile.renameTo(file)) {
+                    file.outputStream().use { props.store(it, "XiaoAiOpenAI DexKit Cache") }
+                    runCatching { tmpFile.delete() }
+                }
             } catch (_: Throwable) {
             }
         }

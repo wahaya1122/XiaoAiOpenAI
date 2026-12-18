@@ -1,6 +1,6 @@
 package io.github.wahaya1122.xiaoaiopenai.util
 
-import io.github.wahaya1122.xiaoaiopenai.config.ConfigKeys
+import io.github.wahaya1122.xiaoaiopenai.domain.ThinkingLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -18,14 +18,14 @@ class PromptUtilsTest {
 
     @Test
     fun computeAnthropicThinking_ensuresMaxTokensExceedsBudget() {
-        assertNull(PromptUtils.computeAnthropicThinking(ConfigKeys.THINKING_OFF, 4096))
+        assertNull(PromptUtils.computeAnthropicThinking(ThinkingLevel.OFF, 4096))
 
-        val low = PromptUtils.computeAnthropicThinking(ConfigKeys.THINKING_LOW, 1024, forceTempOne = true)!!
+        val low = PromptUtils.computeAnthropicThinking(ThinkingLevel.LOW, 1024, forceTempOne = true)!!
         assertEquals(1024, low.budgetTokens)
         assertEquals(2048, low.adjustedMaxTokens)
         assertTrue(low.shouldForceTempOne)
 
-        val high = PromptUtils.computeAnthropicThinking(ConfigKeys.THINKING_HIGH, 32768, forceTempOne = false)!!
+        val high = PromptUtils.computeAnthropicThinking(ThinkingLevel.HIGH, 32768, forceTempOne = false)!!
         assertEquals(16384, high.budgetTokens)
         assertEquals(32768, high.adjustedMaxTokens)
         assertFalse(high.shouldForceTempOne)

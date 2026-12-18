@@ -1,6 +1,14 @@
-## v2.4.1
+### v2.5.0 更新内容
 
-### 更新日志
-- **修复多进程状态跳变与缓存竞态**：限定仅由超级小爱主进程回复模块状态查询，并为 DexKit 缓存文件读写增加跨进程文件锁与安全合并，避免多进程并发导致主页显示两种不同 DexKit 状态。
-- **修复多参数 `resolveEngineId` 路由拦截**：放宽 `locateEngineResolver` 参数匹配并挂载全部非合成重载，解决部分宿主版本下第三方模型桥接未生效的问题。
-- **优化状态同步**：宿主初始化完成主动推送状态，模块切回前台自动刷新状态，并修正 Hook 文案（“记一下”）。
+- **项目结构全面重构**：拆分为清晰的 `domain / data / hook (dexkit, ipc, pipeline) / net / util / ui` 分层架构，将原 540 行 `XiaoAiOpenAiModule` 解耦为轻量化入口与 4 个独立 Hook 管线，并引入强类型枚举（`Protocol` / `ThinkingLevel` / `BridgeMode` / `ThemeMode`）与统一状态编解码器（`HostStatusCodec`）。
+- **DexKit 与稳定性加固**：
+  - 精简 `HookLocator` 检索样板代码，移除冗余 `usedFallback` 逻辑；
+  - `DexKitCache` 写入升级为跨进程文件锁 + 临时文件原子替换，避免进程异常终止导致缓存损坏；
+  - 手动触发 DexKit 扫描增加并发重入保护；
+  - 修复只读 `RemotePreferences` 场景下旧版配置自动迁移可能抛出的写入异常；
+  - `ThinkingParamsHook` 改用 `WeakHashMap` 关联配置对象并同步保留 `anthropicForceTempOne` 回退值。
+- **体验与接口修复**：
+  - 连通性测试同步携带全局提示词替换参数，并完整支持 OpenAI Responses API 的 `output[].content[].text` 响应摘要解析；
+  - 提供商远程模型列表新增关键字筛选，删除提供商增加二次确认弹窗；
+  - 修复温度小数输入过程中被提前格式化重置的问题；
+  - 优化 `XposedService` 监听持有方式以避免 Activity 泄漏，并新增 GitHub Actions 自动编译与单元测试 CI。

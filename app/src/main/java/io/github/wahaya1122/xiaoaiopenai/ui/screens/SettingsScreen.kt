@@ -20,13 +20,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.wahaya1122.xiaoaiopenai.BuildConfig
-import io.github.wahaya1122.xiaoaiopenai.config.ConfigKeys
-import io.github.wahaya1122.xiaoaiopenai.config.ModuleConfig
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveCard
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveChip
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveText
+import io.github.wahaya1122.xiaoaiopenai.data.ConfigKeys
+import io.github.wahaya1122.xiaoaiopenai.domain.ModuleConfig
+import io.github.wahaya1122.xiaoaiopenai.domain.ThemeMode
+import io.github.wahaya1122.xiaoaiopenai.ui.components.AppText
 import io.github.wahaya1122.xiaoaiopenai.ui.components.ClickableSettingRow
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SectionHeader
+import io.github.wahaya1122.xiaoaiopenai.ui.components.SelectableChip
+import io.github.wahaya1122.xiaoaiopenai.ui.components.SurfaceCard
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SwitchSettingRow
 import io.github.wahaya1122.xiaoaiopenai.ui.components.secondaryTextColor
 
@@ -49,22 +50,17 @@ fun SettingsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Material 3 Theme Settings
         item {
             SectionHeader("主题设置")
-            AdaptiveCard(modifier = Modifier.padding(top = 6.dp)) {
-                AdaptiveText("深浅色主题", fontSize = 14, fontWeight = FontWeight.Medium)
+            SurfaceCard(modifier = Modifier.padding(top = 6.dp)) {
+                AppText("深浅色主题", fontSize = 14, fontWeight = FontWeight.Medium)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(
-                        ConfigKeys.THEME_SYSTEM to "跟随系统",
-                        ConfigKeys.THEME_LIGHT to "浅色模式",
-                        ConfigKeys.THEME_DARK to "深色模式"
-                    ).forEach { (mode, label) ->
-                        AdaptiveChip(
-                            label = label,
+                    ThemeMode.entries.forEach { mode ->
+                        SelectableChip(
+                            label = mode.displayName,
                             selected = cfg.themeMode == mode,
                             onClick = { onUpdateConfig(cfg.copy(themeMode = mode)) }
                         )
@@ -83,10 +79,9 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Module & Engine Settings
         item {
             SectionHeader("模块与引擎设置")
-            AdaptiveCard(modifier = Modifier.padding(top = 6.dp)) {
+            SurfaceCard(modifier = Modifier.padding(top = 6.dp)) {
                 SwitchSettingRow(
                     title = "启用第三方 API 接管",
                     subtitle = "关闭后所有模式均直接透传给小米官方模型",
@@ -124,10 +119,9 @@ fun SettingsScreen(
             }
         }
 
-        // 3. About & Source Repository
         item {
             SectionHeader("关于")
-            AdaptiveCard(modifier = Modifier.padding(top = 6.dp)) {
+            SurfaceCard(modifier = Modifier.padding(top = 6.dp)) {
                 ClickableSettingRow(
                     title = "XiaoAiOpenAI",
                     subtitle = "版本 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · 纯 DexKit + 缓存架构",
@@ -141,14 +135,13 @@ fun SettingsScreen(
                     icon = Icons.Default.Code,
                     trailingText = "打开",
                     onClick = {
-                        try {
+                        runCatching {
                             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(ConfigKeys.SOURCE_REPO_URL))
                             context.startActivity(intent)
-                        } catch (_: Throwable) {
                         }
                     }
                 )
-                AdaptiveText(
+                AppText(
                     "界面采用 Material 3 设计；超级小爱 Hook 定位完全基于 DexKit 运行时特征检索与本地缓存，无硬编码混淆路径。",
                     fontSize = 12,
                     color = secondaryTextColor()

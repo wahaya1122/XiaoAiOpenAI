@@ -7,20 +7,16 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Visibility
@@ -41,19 +37,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import io.github.wahaya1122.xiaoaiopenai.config.ConfigKeys
-import io.github.wahaya1122.xiaoaiopenai.config.ModuleConfig
-import io.github.wahaya1122.xiaoaiopenai.config.ProviderConfig
-import io.github.wahaya1122.xiaoaiopenai.net.ApiTester
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveCard
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveChip
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveDialog
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveOutlinedButton
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptivePrimaryButton
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveText
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveTextField
-import io.github.wahaya1122.xiaoaiopenai.ui.components.AdaptiveTonalButton
+import io.github.wahaya1122.xiaoaiopenai.domain.ModuleConfig
+import io.github.wahaya1122.xiaoaiopenai.domain.Protocol
+import io.github.wahaya1122.xiaoaiopenai.domain.ProviderConfig
+import io.github.wahaya1122.xiaoaiopenai.net.ApiClient
+import io.github.wahaya1122.xiaoaiopenai.ui.components.AppDialog
+import io.github.wahaya1122.xiaoaiopenai.ui.components.AppText
+import io.github.wahaya1122.xiaoaiopenai.ui.components.AppTextField
+import io.github.wahaya1122.xiaoaiopenai.ui.components.OutlinedActionButton
+import io.github.wahaya1122.xiaoaiopenai.ui.components.PrimaryButton
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SectionHeader
+import io.github.wahaya1122.xiaoaiopenai.ui.components.SelectableChip
+import io.github.wahaya1122.xiaoaiopenai.ui.components.SurfaceCard
+import io.github.wahaya1122.xiaoaiopenai.ui.components.TonalButton
 import io.github.wahaya1122.xiaoaiopenai.ui.components.accentColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.errorColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.secondaryTextColor
@@ -61,7 +57,6 @@ import io.github.wahaya1122.xiaoaiopenai.ui.components.successColor
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProvidersScreen(
     contentPadding: PaddingValues,
@@ -70,6 +65,7 @@ fun ProvidersScreen(
 ) {
     var editingProvider by remember { mutableStateOf<ProviderConfig?>(null) }
     var isCreatingNew by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<ProviderConfig?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -89,22 +85,21 @@ fun ProvidersScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     SectionHeader("API 提供商 (${cfg.providers.size})")
-                    AdaptiveText(
+                    AppText(
                         "配置接口地址、密钥与可用模型，供桥接模式选择",
                         fontSize = 12,
                         color = secondaryTextColor(),
                         modifier = Modifier.padding(start = 4.dp, top = 2.dp)
                     )
                 }
-                AdaptivePrimaryButton(
+                PrimaryButton(
                     text = "添加提供商",
                     onClick = {
                         isCreatingNew = true
                         editingProvider = ProviderConfig(
                             id = UUID.randomUUID().toString(),
                             name = "OpenAI",
-                            protocol = ConfigKeys.PROVIDER_OPENAI,
-                            baseUrl = ConfigKeys.DEFAULT_OPENAI_URL
+                            protocol = Protocol.OPENAI_CHAT
                         )
                     }
                 )
@@ -113,9 +108,9 @@ fun ProvidersScreen(
 
         if (cfg.providers.isEmpty()) {
             item {
-                AdaptiveCard {
-                    AdaptiveText("尚未添加任何 API 提供商", fontSize = 15, fontWeight = FontWeight.SemiBold)
-                    AdaptiveText(
+                SurfaceCard {
+                    AppText("尚未添加任何 API 提供商", fontSize = 15, fontWeight = FontWeight.SemiBold)
+                    AppText(
                         "点击右上角「添加提供商」配置 OpenAI Chat、OpenAI Responses 或 Anthropic 接口，支持一键拉取远程模型列表或手动添加模型 ID。",
                         fontSize = 13,
                         color = secondaryTextColor()
@@ -130,17 +125,7 @@ fun ProvidersScreen(
                         isCreatingNew = false
                         editingProvider = provider
                     },
-                    onDelete = {
-                        val remaining = cfg.providers.filterNot { it.id == provider.id }
-                        val nextCfg = cfg.copy(
-                            providers = remaining,
-                            voice = if (cfg.voice.providerId == provider.id) cfg.voice.copy(providerId = "", model = "") else cfg.voice,
-                            auto = if (cfg.auto.providerId == provider.id) cfg.auto.copy(providerId = "", model = "") else cfg.auto,
-                            quick = if (cfg.quick.providerId == provider.id) cfg.quick.copy(providerId = "", model = "") else cfg.quick,
-                            expert = if (cfg.expert.providerId == provider.id) cfg.expert.copy(providerId = "", model = "") else cfg.expert
-                        )
-                        onUpdateConfig(nextCfg)
-                    }
+                    onDelete = { pendingDelete = provider }
                 )
             }
         }
@@ -163,6 +148,26 @@ fun ProvidersScreen(
             }
         )
     }
+
+    val deleting = pendingDelete
+    if (deleting != null) {
+        AppDialog(
+            title = "删除提供商",
+            onDismiss = { pendingDelete = null },
+            confirmText = "确认删除",
+            onConfirm = {
+                onUpdateConfig(cfg.removeProvider(deleting.id))
+                pendingDelete = null
+            },
+            dismissText = "取消"
+        ) {
+            AppText(
+                "确定要删除「${deleting.name.ifBlank { "未命名提供商" }}」吗？已绑定该提供商的桥接模式将被重置为未选择。",
+                fontSize = 13,
+                color = secondaryTextColor()
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -172,7 +177,7 @@ private fun ProviderCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    AdaptiveCard {
+    SurfaceCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -183,25 +188,25 @@ private fun ProviderCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AdaptiveText(
+                    AppText(
                         provider.name.ifBlank { "未命名提供商" },
                         fontSize = 16,
                         fontWeight = FontWeight.Bold
                     )
-                    AdaptiveText(
-                        protocolLabel(provider.protocol),
+                    AppText(
+                        provider.protocol.displayName,
                         fontSize = 11,
                         color = accentColor(),
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                AdaptiveText(
+                AppText(
                     provider.baseUrl,
                     fontSize = 12,
                     color = secondaryTextColor(),
                     maxLines = 1
                 )
-                AdaptiveText(
+                AppText(
                     if (provider.apiKey.isBlank()) "API Key：未填写" else "API Key：已配置 (${provider.apiKey.take(4)}…)",
                     fontSize = 12,
                     color = if (provider.apiKey.isBlank()) errorColor() else secondaryTextColor()
@@ -219,28 +224,28 @@ private fun ProviderCard(
 
         HorizontalDivider()
 
-        AdaptiveText(
+        AppText(
             "已配置模型 (${provider.models.size})",
             fontSize = 12,
             color = secondaryTextColor(),
             fontWeight = FontWeight.Medium
         )
         if (provider.models.isEmpty()) {
-            AdaptiveText("暂无模型，点击编辑获取模型列表或手动添加", fontSize = 12, color = secondaryTextColor())
+            AppText("暂无模型，点击编辑获取模型列表或手动添加", fontSize = 12, color = secondaryTextColor())
         } else {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 provider.models.take(12).forEach { modelId ->
-                    AdaptiveChip(
+                    SelectableChip(
                         label = modelId,
                         selected = false,
                         onClick = onEdit
                     )
                 }
                 if (provider.models.size > 12) {
-                    AdaptiveText(
+                    AppText(
                         "+${provider.models.size - 12} 更多",
                         fontSize = 12,
                         color = secondaryTextColor(),
@@ -269,21 +274,19 @@ private fun ProviderEditorDialog(
     var models by remember(initial.id) { mutableStateOf(initial.models) }
 
     var manualModelInput by remember { mutableStateOf("") }
+    var modelSearchQuery by remember { mutableStateOf("") }
     var isFetchingModels by remember { mutableStateOf(false) }
     var fetchStatusMsg by remember { mutableStateOf<String?>(null) }
     var fetchSuccess by remember { mutableStateOf(false) }
     var remoteModels by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    AdaptiveDialog(
+    AppDialog(
         title = if (isNew) "添加 API 提供商" else "编辑提供商",
         onDismiss = onDismiss,
         confirmText = "保存",
         onConfirm = {
-            val cleanedName = name.trim().ifEmpty { protocolLabel(protocol) }
-            val cleanedUrl = baseUrl.trim().ifEmpty {
-                if (protocol == ConfigKeys.PROVIDER_ANTHROPIC) ConfigKeys.DEFAULT_ANTHROPIC_URL
-                else ConfigKeys.DEFAULT_OPENAI_URL
-            }
+            val cleanedName = name.trim().ifEmpty { protocol.displayName }
+            val cleanedUrl = baseUrl.trim().ifEmpty { protocol.defaultBaseUrl }
             onSave(
                 initial.copy(
                     name = cleanedName,
@@ -303,51 +306,39 @@ private fun ProviderEditorDialog(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            AdaptiveTextField(
+            AppTextField(
                 value = name,
                 onValueChange = { name = it },
                 label = "提供商名称"
             )
 
-            AdaptiveText("协议类型", fontSize = 12, color = secondaryTextColor())
+            AppText("协议类型", fontSize = 12, color = secondaryTextColor())
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf(
-                    ConfigKeys.PROVIDER_OPENAI to "OpenAI Chat",
-                    ConfigKeys.PROVIDER_OPENAI_RESPONSES to "OpenAI Responses",
-                    ConfigKeys.PROVIDER_ANTHROPIC to "Anthropic"
-                ).forEach { (protoKey, label) ->
-                    AdaptiveChip(
-                        label = label,
-                        selected = protocol == protoKey,
+                Protocol.entries.forEach { proto ->
+                    SelectableChip(
+                        label = proto.displayName,
+                        selected = protocol == proto,
                         onClick = {
-                            val oldDefault = if (protocol == ConfigKeys.PROVIDER_ANTHROPIC) {
-                                ConfigKeys.DEFAULT_ANTHROPIC_URL
-                            } else {
-                                ConfigKeys.DEFAULT_OPENAI_URL
-                            }
-                            protocol = protoKey
+                            val oldDefault = protocol.defaultBaseUrl
+                            protocol = proto
                             if (baseUrl.isBlank() || baseUrl == oldDefault) {
-                                baseUrl = if (protoKey == ConfigKeys.PROVIDER_ANTHROPIC) {
-                                    ConfigKeys.DEFAULT_ANTHROPIC_URL
-                                } else {
-                                    ConfigKeys.DEFAULT_OPENAI_URL
-                                }
+                                baseUrl = proto.defaultBaseUrl
                             }
                         }
                     )
                 }
             }
 
-            AdaptiveTextField(
+            AppTextField(
                 value = baseUrl,
                 onValueChange = { baseUrl = it },
                 label = "Base URL"
             )
 
-            AdaptiveTextField(
+            AppTextField(
                 value = apiKey,
                 onValueChange = { apiKey = it },
                 label = "API Key",
@@ -370,19 +361,20 @@ private fun ProviderEditorDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AdaptiveText("模型列表 (${models.size})", fontSize = 13, fontWeight = FontWeight.SemiBold)
-                AdaptiveTonalButton(
+                AppText("模型列表 (${models.size})", fontSize = 13, fontWeight = FontWeight.SemiBold)
+                TonalButton(
                     text = if (isFetchingModels) "获取中..." else "获取模型列表",
                     enabled = !isFetchingModels,
                     onClick = {
                         isFetchingModels = true
                         fetchStatusMsg = null
                         scope.launch {
-                            val res = ApiTester.fetchModels(protocol, baseUrl, apiKey)
+                            val res = ApiClient.fetchModels(protocol, baseUrl, apiKey)
                             fetchSuccess = res.success
                             fetchStatusMsg = res.message
                             if (res.success) {
                                 remoteModels = res.models
+                                modelSearchQuery = ""
                             }
                             isFetchingModels = false
                         }
@@ -391,26 +383,39 @@ private fun ProviderEditorDialog(
             }
 
             if (fetchStatusMsg != null) {
-                AdaptiveText(
+                AppText(
                     fetchStatusMsg!!,
                     fontSize = 12,
                     color = if (fetchSuccess) successColor() else errorColor()
                 )
             }
 
-            // Remote models picker
             if (remoteModels.isNotEmpty()) {
+                val filteredRemote = remember(remoteModels, modelSearchQuery) {
+                    val q = modelSearchQuery.trim()
+                    if (q.isEmpty()) remoteModels else remoteModels.filter { it.contains(q, ignoreCase = true) }
+                }
+                if (remoteModels.size > 6) {
+                    AppTextField(
+                        value = modelSearchQuery,
+                        onValueChange = { modelSearchQuery = it },
+                        label = "筛选模型 (${filteredRemote.size}/${remoteModels.size})"
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AdaptiveOutlinedButton(
-                        text = "全部添加",
-                        onClick = { models = (models + remoteModels).distinct() }
+                    OutlinedActionButton(
+                        text = "添加当前结果",
+                        onClick = { models = (models + filteredRemote).distinct() }
                     )
-                    AdaptiveOutlinedButton(
+                    OutlinedActionButton(
                         text = "收起列表",
-                        onClick = { remoteModels = emptyList() }
+                        onClick = {
+                            remoteModels = emptyList()
+                            modelSearchQuery = ""
+                        }
                     )
                 }
                 Column(
@@ -420,7 +425,7 @@ private fun ProviderEditorDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    remoteModels.forEach { rm ->
+                    filteredRemote.forEach { rm ->
                         val checked = rm in models
                         Row(
                             modifier = Modifier
@@ -437,25 +442,24 @@ private fun ProviderEditorDialog(
                                     models = if (isChecked) models + rm else models - rm
                                 }
                             )
-                            AdaptiveText(rm, fontSize = 13, maxLines = 1)
+                            AppText(rm, fontSize = 13, maxLines = 1)
                         }
                     }
                 }
             }
 
-            // Manual add model ID
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AdaptiveTextField(
+                AppTextField(
                     value = manualModelInput,
                     onValueChange = { manualModelInput = it },
                     label = "手动添加模型 ID",
                     modifier = Modifier.weight(1f)
                 )
-                AdaptiveTonalButton(
+                TonalButton(
                     text = "添加",
                     onClick = {
                         val trimmed = manualModelInput.trim()
@@ -468,13 +472,13 @@ private fun ProviderEditorDialog(
             }
 
             if (models.isNotEmpty()) {
-                AdaptiveText("已选模型（点击移除）", fontSize = 12, color = secondaryTextColor())
+                AppText("已选模型（点击移除）", fontSize = 12, color = secondaryTextColor())
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     models.forEach { m ->
-                        AdaptiveChip(
+                        SelectableChip(
                             label = "$m ×",
                             selected = true,
                             onClick = { models = models - m }
@@ -484,10 +488,4 @@ private fun ProviderEditorDialog(
             }
         }
     }
-}
-
-private fun protocolLabel(protocol: String): String = when (protocol) {
-    ConfigKeys.PROVIDER_ANTHROPIC -> "Anthropic"
-    ConfigKeys.PROVIDER_OPENAI_RESPONSES -> "OpenAI Responses"
-    else -> "OpenAI Chat"
 }
