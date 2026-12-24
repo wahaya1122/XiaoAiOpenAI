@@ -52,6 +52,8 @@ data class ModuleConfig(
     val uiStyle: UiStyle = UiStyle.MIUIX,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
+    val miuixFloatingNavBar: Boolean = false,
+    val miuixLiquidGlass: Boolean = false,
     val promptReplaceEnabled: Boolean = false,
     val promptReplaceText: String = "",
     val providers: List<ProviderConfig> = emptyList(),

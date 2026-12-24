@@ -30,6 +30,8 @@ object ConfigKeys {
     const val KEY_UI_STYLE = "ui_style"
     const val KEY_THEME_MODE = "theme_mode"
     const val KEY_DYNAMIC_COLOR = "dynamic_color"
+    const val KEY_MIUIX_FLOATING_NAV_BAR = "miuix_floating_nav_bar"
+    const val KEY_MIUIX_LIQUID_GLASS = "miuix_liquid_glass"
 
     // Providers JSON
     const val KEY_PROVIDERS_JSON = "providers_json"

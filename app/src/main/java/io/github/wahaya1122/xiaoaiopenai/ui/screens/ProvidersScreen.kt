@@ -397,6 +397,7 @@ private fun ProviderEditorDialog(
                         Icon(
                             imageVector = if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                             contentDescription = if (showKey) "隐藏" else "显示",
+                            tint = secondaryTextColor(),
                             modifier = Modifier.size(18.dp)
                         )
                     }

@@ -6,6 +6,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,6 +60,7 @@ import io.github.wahaya1122.xiaoaiopenai.ui.components.accentColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.accentContainerColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.secondaryTextColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.subtleContainerColor
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
@@ -134,6 +136,28 @@ fun SettingsScreen(
                             selected = cfg.uiStyle == style,
                             onClick = { onUpdateConfig(cfg.copy(uiStyle = style)) },
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                AnimatedVisibility(visible = cfg.uiStyle == UiStyle.MIUIX) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppDivider()
+                        SwitchSettingRow(
+                            title = "悬浮导航栏",
+                            subtitle = "将底部导航栏切换为居中悬浮胶囊样式",
+                            checked = cfg.miuixFloatingNavBar,
+                            onCheckedChange = { onUpdateConfig(cfg.copy(miuixFloatingNavBar = it)) }
+                        )
+                        AppDivider()
+                        SwitchSettingRow(
+                            title = "液态玻璃效果",
+                            subtitle = if (isRuntimeShaderSupported()) {
+                                "为顶栏与导航栏启用实时折射、毛玻璃与高光质感（悬浮栏支持液态滑块）"
+                            } else {
+                                "当前系统低于 Android 13，将自动使用轻量半透明毛玻璃样式"
+                            },
+                            checked = cfg.miuixLiquidGlass,
+                            onCheckedChange = { onUpdateConfig(cfg.copy(miuixLiquidGlass = it)) }
                         )
                     }
                 }

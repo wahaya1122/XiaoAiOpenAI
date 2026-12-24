@@ -46,6 +46,8 @@ object ConfigRepository {
             uiStyle = UiStyle.fromCode(prefs.getInt(ConfigKeys.KEY_UI_STYLE, UiStyle.MIUIX.code)),
             themeMode = ThemeMode.fromCode(prefs.getInt(ConfigKeys.KEY_THEME_MODE, ThemeMode.SYSTEM.code)),
             dynamicColor = prefs.getBoolean(ConfigKeys.KEY_DYNAMIC_COLOR, true),
+            miuixFloatingNavBar = prefs.getBoolean(ConfigKeys.KEY_MIUIX_FLOATING_NAV_BAR, false),
+            miuixLiquidGlass = prefs.getBoolean(ConfigKeys.KEY_MIUIX_LIQUID_GLASS, false),
             promptReplaceEnabled = globalReplaceEnabled,
             promptReplaceText = globalReplaceText,
             providers = providers,
@@ -69,6 +71,8 @@ object ConfigRepository {
             putInt(ConfigKeys.KEY_UI_STYLE, cfg.uiStyle.code)
             putInt(ConfigKeys.KEY_THEME_MODE, cfg.themeMode.code)
             putBoolean(ConfigKeys.KEY_DYNAMIC_COLOR, cfg.dynamicColor)
+            putBoolean(ConfigKeys.KEY_MIUIX_FLOATING_NAV_BAR, cfg.miuixFloatingNavBar)
+            putBoolean(ConfigKeys.KEY_MIUIX_LIQUID_GLASS, cfg.miuixLiquidGlass)
             putBoolean(ConfigKeys.KEY_PROMPT_REPLACE_ENABLED, cfg.promptReplaceEnabled)
             putString(ConfigKeys.KEY_PROMPT_REPLACE_TEXT, cfg.promptReplaceText)
             putString(ConfigKeys.KEY_PROVIDERS_JSON, serializeProviders(cfg.providers))
@@ -103,6 +107,8 @@ object ConfigRepository {
             .put("uiStyle", cfg.uiStyle.code)
             .put("themeMode", cfg.themeMode.code)
             .put("dynamicColor", cfg.dynamicColor)
+            .put("miuixFloatingNavBar", cfg.miuixFloatingNavBar)
+            .put("miuixLiquidGlass", cfg.miuixLiquidGlass)
             .put("promptReplaceEnabled", cfg.promptReplaceEnabled)
             .put("promptReplaceText", cfg.promptReplaceText)
             .put("providers", JSONArray(serializeProviders(cfg.providers)))
@@ -143,6 +149,8 @@ object ConfigRepository {
                 uiStyle = UiStyle.fromCode(root.optInt("uiStyle", existing.uiStyle.code)),
                 themeMode = ThemeMode.fromCode(root.optInt("themeMode", existing.themeMode.code)),
                 dynamicColor = root.optBoolean("dynamicColor", existing.dynamicColor),
+                miuixFloatingNavBar = root.optBoolean("miuixFloatingNavBar", existing.miuixFloatingNavBar),
+                miuixLiquidGlass = root.optBoolean("miuixLiquidGlass", existing.miuixLiquidGlass),
                 promptReplaceEnabled = root.optBoolean("promptReplaceEnabled", existing.promptReplaceEnabled),
                 promptReplaceText = root.optString("promptReplaceText", existing.promptReplaceText),
                 providers = providers,

@@ -1,15 +1,9 @@
-### v2.6.0 更新内容
+### v2.6.1 更新内容
 
-- **超级小爱 8.2.90.11316 静态逆向验证**：逐项核验 `LLMConfig`、`ProviderCompat`、`DynLlmClient`、`OpenAIClient` / `OpenAIResponsesClient` / `AnthropicClient`、`AiModeManager`、`MiClawRoutingStrategy`、`FORCE_MAIN`、语音浮层与 `UiAgent` 等 8 个核心 Hook 目标，全部保持兼容（并补充 `component1..15` 读取回退）。
-- **全新 Miuix ↔ Material 3 双风格界面与视觉打磨**：
-  - 集成 **Miuix 0.9.4**（HyperOS 原生大标题、折叠顶栏、圆角卡片与 Preference 列表），支持在「设置 → 界面风格」中实时无缝切换 **Miuix / Material 3**，无需重启；
-  - 新增自定义渐变矢量自适应应用图标，并修复手动切换深浅色主题时系统状态栏/导航栏图标未同步反色的问题；
-  - 主页新增关键指标栏与未连接 `RemotePreferences` 提醒横幅；桥接页新增语音浮层未开启提示、可滚动搜索弹窗与延迟徽章；提供商页新增常用预设与 `LazyColumn` 远程模型列表。
-- **稳定性、安全性与协议兼容修复**：
-  - 修复 `DexKitCache` 嵌套 `FileChannel.lock()` 重入异常，改用唯一临时文件并支持按会话批量原子落盘；
-  - 限制清除缓存/重新扫描 IPC 指令仅在宿主主进程执行，并修复客户端/宿主端空 Token 绕过校验的安全隐患；
-  - 修复 Android 8.x (`minSdk 26`) 读取 `longVersionCode` 的 API 兼容问题；
-  - `ThinkingParamsHook` 改为引用身份弱键避免相同配置冲突；OpenAI Responses 关闭思考时不再注入 `reasoning.effort = "none"`；Anthropic 扩展思考时自动移除冲突的 `top_p`；
-  - 修复 `VoiceOverlayHook` 的 `WeakReference` 持有、可重试钩子注册与合成 Intent 清理 `queryOrigin`/`aiMemoryParam`；
-  - 修复 `UrlUtils` 剥离带子路径代理 `/v1` 的问题，新增局域网/本地免 API Key 模型支持（含明文 HTTP 网络配置）；
-  - 新增 JSON 配置导入/导出（自动排除本机 IPC Token），并内置 Gradle 8.13 Wrapper 与 CI `lintDebug` / `assembleRelease` 验证。
+- **修复 Miuix 风格弹窗闪退**：
+  - 将 `androidx.activity:activity-compose` 升级至 `1.13.0`（补齐 `ComponentActivity` 与 `ComponentDialog` 的 `NavigationEventDispatcherOwner` 实现），彻底解决 Miuix 风格下点击「添加提供商」、「编辑提供商」、「删除提供商」及桥接选择弹窗时触发 `IllegalStateException: No NavigationEventDispatcher was provided via LocalNavigationEventDispatcherOwner` 导致闪退的问题；
+  - 优化 Miuix 弹窗内滚动布局权重（`.weight(1f, fill = false)`）与深色模式下 API Key 可见性切换图标着色，避免输入法弹出时遮挡底部「取消 / 保存」按钮。
+- **Miuix 风格新增悬浮导航栏与液态玻璃效果**：
+  - 在「设置 → 界面风格」中（选择 Miuix 时显示）新增 **悬浮导航栏** 与 **液态玻璃效果** 独立开关，支持实时生效、持久化保存及 JSON 配置导入/导出；
+  - 集成 `top.yukonga.miuix.kmp:miuix-blur:0.9.4`，开启液态玻璃后为顶栏与底栏提供实时毛玻璃模糊与高光边框；同时开启悬浮导航栏与液态玻璃时，启用支持实时折射、色散、重力旋转高光与阻尼拖拽滑块的液态玻璃悬浮胶囊导航栏；
+  - 保持 `minSdk = 26` 兼容，Android 8–12 设备自动安全回退至轻量半透明毛玻璃样式，不触发高版本 Shader 或传感器调用。

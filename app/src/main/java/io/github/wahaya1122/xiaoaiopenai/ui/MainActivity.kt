@@ -133,7 +133,9 @@ private fun MainRoot(
             selectedTab = pagerState.currentPage,
             onSelectTab = { target ->
                 scope.launch { pagerState.animateScrollToPage(target) }
-            }
+            },
+            miuixFloatingNavBar = cfg.miuixFloatingNavBar,
+            miuixLiquidGlass = cfg.miuixLiquidGlass
         ) { innerPadding, nestedScrollConnection ->
             val scrollModifier = if (nestedScrollConnection != null) {
                 Modifier.nestedScroll(nestedScrollConnection)

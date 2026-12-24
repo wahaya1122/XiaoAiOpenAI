@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.state.ToggleableState
@@ -59,6 +62,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBar as MiuixFloatingNavigationBar
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem as MiuixFloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixHorizontalDivider
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
@@ -69,6 +74,13 @@ import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurDefaults
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.preference.ArrowPreference as MiuixArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference as MiuixSwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -146,39 +158,175 @@ fun AppScaffold(
     tabs: List<NavTabItem>,
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
+    miuixFloatingNavBar: Boolean = false,
+    miuixLiquidGlass: Boolean = false,
     floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (PaddingValues, NestedScrollConnection?) -> Unit
 ) {
     if (isMiuixStyle()) {
         val scrollBehavior = MiuixScrollBehavior()
+        val surfaceColor = MiuixTheme.colorScheme.surface
+        val shaderSupported = isRuntimeShaderSupported()
+        val backdrop: LayerBackdrop? = if (miuixLiquidGlass && shaderSupported) {
+            rememberLayerBackdrop {
+                drawRect(surfaceColor)
+                drawContent()
+            }
+        } else {
+            null
+        }
+        val blurActive = miuixLiquidGlass && backdrop != null
+        val isDark = LocalIsDarkTheme.current
+
         MiuixScaffold(
-            containerColor = MiuixTheme.colorScheme.surface,
+            containerColor = surfaceColor,
             topBar = {
-                MiuixTopAppBar(
-                    title = title,
-                    subtitle = subtitle.orEmpty(),
-                    scrollBehavior = scrollBehavior
-                )
+                if (miuixLiquidGlass) {
+                    if (blurActive) {
+                        Box(
+                            modifier = Modifier.textureBlur(
+                                backdrop = backdrop,
+                                shape = RectangleShape,
+                                blurRadius = 25f,
+                                colors = BlurDefaults.blurColors(
+                                    blendColors = listOf(
+                                        BlendColorEntry(color = surfaceColor.copy(alpha = 0.72f))
+                                    )
+                                )
+                            )
+                        ) {
+                            MiuixTopAppBar(
+                                title = title,
+                                subtitle = subtitle.orEmpty(),
+                                color = Color.Transparent,
+                                scrollBehavior = scrollBehavior
+                            )
+                        }
+                    } else {
+                        MiuixTopAppBar(
+                            title = title,
+                            subtitle = subtitle.orEmpty(),
+                            color = surfaceColor.copy(alpha = 0.86f),
+                            scrollBehavior = scrollBehavior
+                        )
+                    }
+                } else {
+                    MiuixTopAppBar(
+                        title = title,
+                        subtitle = subtitle.orEmpty(),
+                        scrollBehavior = scrollBehavior
+                    )
+                }
             },
             bottomBar = {
-                MiuixNavigationBar(
-                    color = MiuixTheme.colorScheme.surface,
-                    showDivider = true
-                ) {
-                    tabs.forEachIndexed { index, item ->
-                        val selected = selectedTab == index
-                        MiuixNavigationBarItem(
-                            selected = selected,
-                            onClick = { onSelectTab(index) },
-                            icon = if (selected) item.selectedIcon else item.unselectedIcon,
-                            label = item.label
+                when {
+                    miuixFloatingNavBar && miuixLiquidGlass -> {
+                        LiquidGlassFloatingNavigationBar(
+                            items = tabs,
+                            selectedIndex = selectedTab,
+                            onItemClick = onSelectTab,
+                            backdrop = backdrop,
+                            isBlurActive = blurActive
                         )
+                    }
+                    miuixFloatingNavBar -> {
+                        MiuixFloatingNavigationBar(
+                            color = MiuixTheme.colorScheme.surfaceContainer,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            shadowElevation = 4.dp
+                        ) {
+                            tabs.forEachIndexed { index, item ->
+                                val selected = selectedTab == index
+                                MiuixFloatingNavigationBarItem(
+                                    selected = selected,
+                                    onClick = { onSelectTab(index) },
+                                    icon = if (selected) item.selectedIcon else item.unselectedIcon,
+                                    label = item.label
+                                )
+                            }
+                        }
+                    }
+                    miuixLiquidGlass -> {
+                        if (blurActive) {
+                            Box(
+                                modifier = Modifier.textureBlur(
+                                    backdrop = backdrop,
+                                    shape = RectangleShape,
+                                    blurRadius = 25f,
+                                    colors = BlurDefaults.blurColors(
+                                        blendColors = listOf(
+                                            BlendColorEntry(color = surfaceColor.copy(alpha = 0.72f))
+                                        )
+                                    )
+                                )
+                            ) {
+                                Column {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(0.5.dp)
+                                            .background(Color.White.copy(alpha = if (isDark) 0.14f else 0.55f))
+                                    )
+                                    MiuixNavigationBar(
+                                        color = Color.Transparent,
+                                        showDivider = false
+                                    ) {
+                                        tabs.forEachIndexed { index, item ->
+                                            val selected = selectedTab == index
+                                            MiuixNavigationBarItem(
+                                                selected = selected,
+                                                onClick = { onSelectTab(index) },
+                                                icon = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                label = item.label
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            MiuixNavigationBar(
+                                color = surfaceColor.copy(alpha = 0.86f),
+                                showDivider = true
+                            ) {
+                                tabs.forEachIndexed { index, item ->
+                                    val selected = selectedTab == index
+                                    MiuixNavigationBarItem(
+                                        selected = selected,
+                                        onClick = { onSelectTab(index) },
+                                        icon = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        label = item.label
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        MiuixNavigationBar(
+                            color = surfaceColor,
+                            showDivider = true
+                        ) {
+                            tabs.forEachIndexed { index, item ->
+                                val selected = selectedTab == index
+                                MiuixNavigationBarItem(
+                                    selected = selected,
+                                    onClick = { onSelectTab(index) },
+                                    icon = if (selected) item.selectedIcon else item.unselectedIcon,
+                                    label = item.label
+                                )
+                            }
+                        }
                     }
                 }
             },
             floatingActionButton = floatingActionButton
         ) { innerPadding ->
-            content(innerPadding, scrollBehavior.nestedScrollConnection)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+            ) {
+                content(innerPadding, scrollBehavior.nestedScrollConnection)
+            }
         }
     } else {
         Scaffold(
@@ -633,7 +781,9 @@ fun AppDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     content = content
                 )

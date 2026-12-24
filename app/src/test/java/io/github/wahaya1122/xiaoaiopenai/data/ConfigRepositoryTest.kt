@@ -78,6 +78,8 @@ class ConfigRepositoryTest {
             uiStyle = UiStyle.MATERIAL3,
             themeMode = ThemeMode.DARK,
             dynamicColor = false,
+            miuixFloatingNavBar = true,
+            miuixLiquidGlass = true,
             promptReplaceEnabled = true,
             promptReplaceText = "Be concise",
             providers = listOf(provider),
@@ -96,6 +98,8 @@ class ConfigRepositoryTest {
         assertEquals(UiStyle.MATERIAL3, loaded.uiStyle)
         assertEquals(ThemeMode.DARK, loaded.themeMode)
         assertFalse(loaded.dynamicColor)
+        assertTrue(loaded.miuixFloatingNavBar)
+        assertTrue(loaded.miuixLiquidGlass)
         assertTrue(loaded.enabled)
         assertEquals("tok-123", loaded.ipcToken)
         assertEquals(1, loaded.providers.size)
@@ -112,6 +116,8 @@ class ConfigRepositoryTest {
             ipcToken = "secret-device-token",
             uiStyle = UiStyle.MATERIAL3,
             themeMode = ThemeMode.LIGHT,
+            miuixFloatingNavBar = true,
+            miuixLiquidGlass = true,
             providers = listOf(
                 ProviderConfig(
                     id = "p-anthropic",
@@ -140,6 +146,8 @@ class ConfigRepositoryTest {
         assertEquals("new-device-token", imported!!.ipcToken)
         assertEquals(UiStyle.MATERIAL3, imported.uiStyle)
         assertEquals(ThemeMode.LIGHT, imported.themeMode)
+        assertTrue(imported.miuixFloatingNavBar)
+        assertTrue(imported.miuixLiquidGlass)
         assertEquals(1, imported.providers.size)
         assertEquals("claude-sonnet-4", imported.voice.model)
         assertEquals(ThinkingLevel.MEDIUM, imported.voice.thinking)

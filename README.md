@@ -4,7 +4,7 @@
 
 ## 主要特性
 
-- **双风格界面（Miuix ↔ Material 3）**：内置 **Miuix 0.9.4（HyperOS 原生大标题与圆角）** 与 **Material 3（Material You）** 双套组件设计，在「设置 → 界面风格」中一键实时切换，无需重启应用；支持跟随系统 / 浅色 / 深色与 Monet 动态取色（状态栏/导航栏图标自动反色）。
+- **双风格界面（Miuix ↔ Material 3）**：内置 **Miuix 0.9.4（HyperOS 原生大标题与圆角）** 与 **Material 3（Material You）** 双套组件设计，在「设置 → 界面风格」中一键实时切换，无需重启应用；Miuix 风格额外提供**悬浮导航栏**与**液态玻璃效果**（Android 13+ 实时折射/毛玻璃/阻尼拖拽滑块，低版本自动回退半透明样式）开关；支持跟随系统 / 浅色 / 深色与 Monet 动态取色（状态栏/导航栏图标自动反色）。
 - **全内置兼容链路**：直接复用超级小爱内置 `DynLlmClient`，无需自建 HTTP/SSE 客户端，完整保留「记一下」、智控与 UIAgent 原生路由。
 - **多协议与本地/局域网模型**：支持添加多个 API 提供商（`OpenAI Chat`、`OpenAI Responses`、`Anthropic` 及 **Ollama / vLLM / One-API 等局域网免 Key HTTP 服务**），内置一键预设、`/models` 拉取（`LazyColumn` 流畅筛选）与手动添加模型 ID。
 - **四模式独立桥接**：**语音 (Voice)**、**自动 (Auto)**、**快速 (Quick)**、**专家 (Expert)** 各自独立启用与配置（提供商、模型、思考强度 `off` / `low` / `medium` / `high`、温度与单模式连通性测试），新安装默认全部关闭直连官方。
