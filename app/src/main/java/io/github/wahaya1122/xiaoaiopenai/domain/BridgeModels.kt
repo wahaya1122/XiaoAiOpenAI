@@ -1,5 +1,7 @@
 package io.github.wahaya1122.xiaoaiopenai.domain
 
+import io.github.wahaya1122.xiaoaiopenai.util.UrlUtils
+
 data class ProviderConfig(
     val id: String,
     val name: String,
@@ -9,7 +11,7 @@ data class ProviderConfig(
     val models: List<String> = emptyList()
 ) {
     val isValid: Boolean
-        get() = baseUrl.isNotBlank() && apiKey.isNotBlank()
+        get() = baseUrl.isNotBlank() && (apiKey.isNotBlank() || UrlUtils.isLocalOrLanUrl(baseUrl))
 
     fun primaryModelOrEmpty(): String = models.firstOrNull().orEmpty()
 }
@@ -47,6 +49,7 @@ data class ModuleConfig(
     val hookVoiceOverlay: Boolean = true,
     val anthropicForceTempOne: Boolean = true,
     val ipcToken: String = "",
+    val uiStyle: UiStyle = UiStyle.MIUIX,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
     val promptReplaceEnabled: Boolean = false,

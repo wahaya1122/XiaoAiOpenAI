@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,8 +22,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -41,24 +40,43 @@ import io.github.wahaya1122.xiaoaiopenai.domain.ModuleConfig
 import io.github.wahaya1122.xiaoaiopenai.domain.Protocol
 import io.github.wahaya1122.xiaoaiopenai.domain.ProviderConfig
 import io.github.wahaya1122.xiaoaiopenai.net.ApiClient
+import io.github.wahaya1122.xiaoaiopenai.ui.components.AppCheckbox
 import io.github.wahaya1122.xiaoaiopenai.ui.components.AppDialog
+import io.github.wahaya1122.xiaoaiopenai.ui.components.AppDivider
 import io.github.wahaya1122.xiaoaiopenai.ui.components.AppText
 import io.github.wahaya1122.xiaoaiopenai.ui.components.AppTextField
 import io.github.wahaya1122.xiaoaiopenai.ui.components.OutlinedActionButton
 import io.github.wahaya1122.xiaoaiopenai.ui.components.PrimaryButton
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SectionHeader
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SelectableChip
+import io.github.wahaya1122.xiaoaiopenai.ui.components.StatusBadge
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SurfaceCard
 import io.github.wahaya1122.xiaoaiopenai.ui.components.TonalButton
 import io.github.wahaya1122.xiaoaiopenai.ui.components.accentColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.errorColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.secondaryTextColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.successColor
+import io.github.wahaya1122.xiaoaiopenai.util.UrlUtils
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+private data class ProviderPreset(
+    val label: String,
+    val name: String,
+    val protocol: Protocol,
+    val baseUrl: String
+)
+
+private val PROVIDER_PRESETS = listOf(
+    ProviderPreset("OpenAI", "OpenAI", Protocol.OPENAI_CHAT, "https://api.openai.com/v1"),
+    ProviderPreset("Anthropic", "Anthropic", Protocol.ANTHROPIC, "https://api.anthropic.com/v1"),
+    ProviderPreset("DeepSeek", "DeepSeek", Protocol.OPENAI_CHAT, "https://api.deepseek.com/v1"),
+    ProviderPreset("Ollama 本地", "Ollama 本地", Protocol.OPENAI_CHAT, "http://127.0.0.1:11434/v1")
+)
+
 @Composable
 fun ProvidersScreen(
+    modifier: Modifier = Modifier,
     contentPadding: PaddingValues,
     cfg: ModuleConfig,
     onUpdateConfig: (ModuleConfig) -> Unit
@@ -68,7 +86,7 @@ fun ProvidersScreen(
     var pendingDelete by remember { mutableStateOf<ProviderConfig?>(null) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -86,10 +104,10 @@ fun ProvidersScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     SectionHeader("API 提供商 (${cfg.providers.size})")
                     AppText(
-                        "配置接口地址、密钥与可用模型，供桥接模式选择",
+                        "支持 OpenAI / Responses / Anthropic 与本地 Ollama / vLLM",
                         fontSize = 12,
                         color = secondaryTextColor(),
-                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                        modifier = Modifier.padding(start = 10.dp, top = 2.dp)
                     )
                 }
                 PrimaryButton(
@@ -111,7 +129,7 @@ fun ProvidersScreen(
                 SurfaceCard {
                     AppText("尚未添加任何 API 提供商", fontSize = 15, fontWeight = FontWeight.SemiBold)
                     AppText(
-                        "点击右上角「添加提供商」配置 OpenAI Chat、OpenAI Responses 或 Anthropic 接口，支持一键拉取远程模型列表或手动添加模型 ID。",
+                        "点击右上角「添加提供商」，可一键选用 OpenAI、Anthropic、DeepSeek 或本地 Ollama 预设，并拉取远程模型列表或手动添加模型 ID。",
                         fontSize = 13,
                         color = secondaryTextColor()
                     )
@@ -177,13 +195,14 @@ private fun ProviderCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isLocal = UrlUtils.isLocalOrLanUrl(provider.baseUrl)
     SurfaceCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -193,12 +212,7 @@ private fun ProviderCard(
                         fontSize = 16,
                         fontWeight = FontWeight.Bold
                     )
-                    AppText(
-                        provider.protocol.displayName,
-                        fontSize = 11,
-                        color = accentColor(),
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    StatusBadge(text = provider.protocol.displayName, tint = accentColor())
                 }
                 AppText(
                     provider.baseUrl,
@@ -206,11 +220,24 @@ private fun ProviderCard(
                     color = secondaryTextColor(),
                     maxLines = 1
                 )
-                AppText(
-                    if (provider.apiKey.isBlank()) "API Key：未填写" else "API Key：已配置 (${provider.apiKey.take(4)}…)",
-                    fontSize = 12,
-                    color = if (provider.apiKey.isBlank()) errorColor() else secondaryTextColor()
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    when {
+                        provider.apiKey.isNotBlank() -> AppText(
+                            "API Key：已配置 (${provider.apiKey.take(4)}…)",
+                            fontSize = 12,
+                            color = secondaryTextColor()
+                        )
+                        isLocal -> StatusBadge(text = "本地/局域网免 Key", tint = successColor())
+                        else -> AppText(
+                            "API Key：未填写",
+                            fontSize = 12,
+                            color = errorColor()
+                        )
+                    }
+                }
             }
             Row {
                 IconButton(onClick = onEdit) {
@@ -222,7 +249,7 @@ private fun ProviderCard(
             }
         }
 
-        HorizontalDivider()
+        AppDivider()
 
         AppText(
             "已配置模型 (${provider.models.size})",
@@ -280,6 +307,8 @@ private fun ProviderEditorDialog(
     var fetchSuccess by remember { mutableStateOf(false) }
     var remoteModels by remember { mutableStateOf<List<String>>(emptyList()) }
 
+    val isLocalUrl = UrlUtils.isLocalOrLanUrl(baseUrl)
+
     AppDialog(
         title = if (isNew) "添加 API 提供商" else "编辑提供商",
         onDismiss = onDismiss,
@@ -306,6 +335,26 @@ private fun ProviderEditorDialog(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (isNew) {
+                AppText("快速预设", fontSize = 12, color = secondaryTextColor())
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PROVIDER_PRESETS.forEach { preset ->
+                        SelectableChip(
+                            label = preset.label,
+                            selected = name == preset.name && baseUrl == preset.baseUrl && protocol == preset.protocol,
+                            onClick = {
+                                name = preset.name
+                                protocol = preset.protocol
+                                baseUrl = preset.baseUrl
+                            }
+                        )
+                    }
+                }
+            }
+
             AppTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -341,7 +390,7 @@ private fun ProviderEditorDialog(
             AppTextField(
                 value = apiKey,
                 onValueChange = { apiKey = it },
-                label = "API Key",
+                label = if (isLocalUrl) "API Key（本地/局域网可选）" else "API Key",
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingContent = {
                     IconButton(onClick = { showKey = !showKey }, modifier = Modifier.size(28.dp)) {
@@ -354,7 +403,15 @@ private fun ProviderEditorDialog(
                 }
             )
 
-            HorizontalDivider()
+            if (isLocalUrl) {
+                AppText(
+                    "检测到本地或局域网地址：已支持明文 HTTP 且 API Key 可留空。",
+                    fontSize = 11,
+                    color = successColor()
+                )
+            }
+
+            AppDivider()
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -408,24 +465,25 @@ private fun ProviderEditorDialog(
                 ) {
                     OutlinedActionButton(
                         text = "添加当前结果",
-                        onClick = { models = (models + filteredRemote).distinct() }
+                        onClick = { models = (models + filteredRemote).distinct() },
+                        modifier = Modifier.weight(1f)
                     )
                     OutlinedActionButton(
                         text = "收起列表",
                         onClick = {
                             remoteModels = emptyList()
                             modelSearchQuery = ""
-                        }
+                        },
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                Column(
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 160.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .height((filteredRemote.size * 44).coerceIn(44, 180).dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    filteredRemote.forEach { rm ->
+                    items(filteredRemote, key = { it }) { rm ->
                         val checked = rm in models
                         Row(
                             modifier = Modifier
@@ -433,10 +491,11 @@ private fun ProviderEditorDialog(
                                 .clickable {
                                     models = if (checked) models - rm else models + rm
                                 }
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Checkbox(
+                            AppCheckbox(
                                 checked = checked,
                                 onCheckedChange = { isChecked ->
                                     models = if (isChecked) models + rm else models - rm
@@ -472,7 +531,19 @@ private fun ProviderEditorDialog(
             }
 
             if (models.isNotEmpty()) {
-                AppText("已选模型（点击移除）", fontSize = 12, color = secondaryTextColor())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppText("已选模型（点击移除）", fontSize = 12, color = secondaryTextColor())
+                    AppText(
+                        "清空全部",
+                        fontSize = 12,
+                        color = errorColor(),
+                        modifier = Modifier.clickable { models = emptyList() }
+                    )
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)

@@ -24,6 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -120,24 +122,31 @@ private fun MainRoot(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
 
     XiaoAiTheme(
+        uiStyle = cfg.uiStyle,
         themeMode = cfg.themeMode,
         dynamicColor = cfg.dynamicColor
     ) {
         AppScaffold(
             title = tabs[pagerState.currentPage].label,
-            subtitle = "XiaoAiOpenAI v${BuildConfig.VERSION_NAME}",
+            subtitle = "XiaoAiOpenAI v${BuildConfig.VERSION_NAME} · ${cfg.uiStyle.displayName}",
             tabs = tabs,
             selectedTab = pagerState.currentPage,
             onSelectTab = { target ->
                 scope.launch { pagerState.animateScrollToPage(target) }
             }
-        ) { innerPadding ->
+        ) { innerPadding, nestedScrollConnection ->
+            val scrollModifier = if (nestedScrollConnection != null) {
+                Modifier.nestedScroll(nestedScrollConnection)
+            } else {
+                Modifier
+            }
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1
             ) { page ->
                 when (page) {
                     0 -> HomeScreen(
+                        modifier = scrollModifier,
                         contentPadding = innerPadding,
                         xposedConnected = xposedConnected,
                         usingRemotePrefs = usingRemotePrefs,
@@ -157,6 +166,7 @@ private fun MainRoot(
                         }
                     )
                     1 -> BridgeScreen(
+                        modifier = scrollModifier,
                         contentPadding = innerPadding,
                         cfg = cfg,
                         onUpdateConfig = ::updateConfig,
@@ -165,11 +175,13 @@ private fun MainRoot(
                         }
                     )
                     2 -> ProvidersScreen(
+                        modifier = scrollModifier,
                         contentPadding = innerPadding,
                         cfg = cfg,
                         onUpdateConfig = ::updateConfig
                     )
                     3 -> SettingsScreen(
+                        modifier = scrollModifier,
                         contentPadding = innerPadding,
                         cfg = cfg,
                         onUpdateConfig = ::updateConfig

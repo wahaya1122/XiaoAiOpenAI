@@ -4,12 +4,14 @@ import io.github.libxposed.api.XposedModule
 import io.github.wahaya1122.xiaoaiopenai.data.HookState
 import io.github.wahaya1122.xiaoaiopenai.domain.ThinkingLevel
 import io.github.wahaya1122.xiaoaiopenai.hook.dexkit.HookLocator
+import io.github.wahaya1122.xiaoaiopenai.hook.dexkit.LocatedMethod
 import io.github.wahaya1122.xiaoaiopenai.hook.ipc.IntegrityRegistry
 import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
 import io.github.wahaya1122.xiaoaiopenai.util.PromptUtils
+import java.lang.ref.ReferenceQueue
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.Collections
-import java.util.WeakHashMap
 
 data class ThinkingRequestMeta(
     val level: ThinkingLevel,
@@ -19,15 +21,47 @@ data class ThinkingRequestMeta(
 class ThinkingParamsHook(private val module: XposedModule) {
 
     private val hookedMethods = Collections.synchronizedSet(HashSet<Method>())
-    private val metaByConfig: MutableMap<Any, ThinkingRequestMeta> = Collections.synchronizedMap(WeakHashMap())
+    private val metaLock = Any()
+    private val refQueue = ReferenceQueue<Any>()
+    private val metaByKey = HashMap<IdentityWeakKey, ThinkingRequestMeta>()
+
+    private class IdentityWeakKey(
+        referent: Any,
+        queue: ReferenceQueue<Any>?
+    ) : WeakReference<Any>(referent, queue) {
+        private val identityHash: Int = System.identityHashCode(referent)
+
+        override fun hashCode(): Int = identityHash
+
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is IdentityWeakKey) return false
+            val self = get()
+            val that = other.get()
+            return self != null && self === that
+        }
+    }
+
+    private fun expungeStaleEntriesLocked() {
+        while (true) {
+            val polled = refQueue.poll() ?: break
+            metaByKey.remove(polled)
+        }
+    }
 
     fun recordConfigMeta(configObj: Any, level: ThinkingLevel, anthropicForceTempOne: Boolean) {
-        metaByConfig[configObj] = ThinkingRequestMeta(level, anthropicForceTempOne)
+        synchronized(metaLock) {
+            expungeStaleEntriesLocked()
+            metaByKey[IdentityWeakKey(configObj, refQueue)] = ThinkingRequestMeta(level, anthropicForceTempOne)
+        }
     }
 
     private fun resolveMeta(llmConfigObj: Any?): ThinkingRequestMeta? {
         if (llmConfigObj != null) {
-            metaByConfig[llmConfigObj]?.let { return it }
+            synchronized(metaLock) {
+                expungeStaleEntriesLocked()
+                metaByKey[IdentityWeakKey(llmConfigObj, null)]?.let { return it }
+            }
         }
         val fallbackLevel = IntegrityRegistry.lastThinkingLevel ?: return null
         return ThinkingRequestMeta(
@@ -51,7 +85,7 @@ class ThinkingParamsHook(private val module: XposedModule) {
     }
 
     private fun installOpenAiChatThinking(
-        located: io.github.wahaya1122.xiaoaiopenai.hook.dexkit.LocatedMethod?,
+        located: LocatedMethod?,
         builderCls: Class<*>?,
         helperCls: Class<*>?
     ) {
@@ -99,7 +133,7 @@ class ThinkingParamsHook(private val module: XposedModule) {
 
     private fun installResponsesThinking(
         cl: ClassLoader,
-        located: io.github.wahaya1122.xiaoaiopenai.hook.dexkit.LocatedMethod?,
+        located: LocatedMethod?,
         builderCls: Class<*>?,
         helperCls: Class<*>?
     ) {
@@ -124,9 +158,8 @@ class ThinkingParamsHook(private val module: XposedModule) {
                 module.hook(located.method).intercept { chain ->
                     val res = chain.proceed()
                     val wVar = chain.getArg(0)
-                    val level = resolveMeta(chain.getArg(2))?.level
-                    if (wVar != null && level != null) {
-                        val effort = level.responsesEffort
+                    val effort = resolveMeta(chain.getArg(2))?.level?.responsesEffort
+                    if (wVar != null && effort != null) {
                         val subBuilder = wCtor.newInstance()
                         putStr.invoke(null, subBuilder, "effort", effort)
                         wPutElem.invoke(wVar, "reasoning", wBuild.invoke(subBuilder))
@@ -140,7 +173,7 @@ class ThinkingParamsHook(private val module: XposedModule) {
                 "OpenAI Responses 思考强度控制",
                 located.detail,
                 HookState.OK,
-                "注入 reasoning.effort (none/low/medium/high)"
+                "按需注入 reasoning.effort (low/medium/high)"
             )
         } catch (t: Throwable) {
             IntegrityRegistry.record(
@@ -194,7 +227,7 @@ class ThinkingParamsHook(private val module: XposedModule) {
 
                     val rootBuilder = wCtor.newInstance()
                     for ((k, v) in origMap) {
-                        if (k == "thinking" || k == "max_tokens") continue
+                        if (k == "thinking" || k == "max_tokens" || k == "top_p") continue
                         if (k == "temperature" && adj.shouldForceTempOne) continue
                         if (v != null) {
                             wPutElem.invoke(rootBuilder, k, v)
@@ -220,7 +253,7 @@ class ThinkingParamsHook(private val module: XposedModule) {
                 "Anthropic 协议与扩展思考支持",
                 located.detail,
                 HookState.OK,
-                "注入 thinking.budget_tokens 并校验 max_tokens > budget"
+                "注入 thinking.budget_tokens、移除冲突 top_p 并校验 max_tokens > budget"
             )
         } catch (t: Throwable) {
             IntegrityRegistry.record(

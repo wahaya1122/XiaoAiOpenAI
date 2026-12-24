@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.State
@@ -75,18 +74,18 @@ object HostIpcClient {
             override fun onReceive(c: Context?, intent: Intent?) {
                 if (intent?.action != ConfigKeys.ACTION_STATUS_REPLY) return
                 val replyToken = intent.getStringExtra(ConfigKeys.EXTRA_IPC_TOKEN).orEmpty()
-                if (replyToken.isNotEmpty() && replyToken != ipcToken) return
+                if (ipcToken.isNotEmpty() && replyToken != ipcToken) return
                 val raw = intent.getStringExtra(ConfigKeys.EXTRA_STATUS_JSON) ?: return
                 onStatusReceived(HostStatusCodec.decode(raw))
             }
         }
         val filter = IntentFilter(ConfigKeys.ACTION_STATUS_REPLY)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            context.registerReceiver(receiver, filter)
-        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context,
+            receiver,
+            filter,
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+        )
         return receiver
     }
 }

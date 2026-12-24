@@ -24,7 +24,13 @@ class HostIpcBridge(
 
         runCatching {
             val pInfo = app.packageManager.getPackageInfo(ConfigKeys.TARGET_PKG, 0)
-            IntegrityRegistry.hostPackageVersion = "${pInfo.versionName ?: "?"} (${pInfo.longVersionCode})"
+            val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                pInfo.versionCode.toLong()
+            }
+            IntegrityRegistry.hostPackageVersion = "${pInfo.versionName ?: "?"} ($versionCode)"
         }
 
         registerReceiver(app)
@@ -40,21 +46,31 @@ class HostIpcBridge(
                 val action = intent?.action ?: return
                 val expectedToken = loadConfig().ipcToken
                 val incomingToken = intent.getStringExtra(ConfigKeys.EXTRA_IPC_TOKEN).orEmpty()
-                if (expectedToken.isNotEmpty() && incomingToken != expectedToken) {
-                    ModuleLogger.w("IPC", "Rejected unauthorized broadcast action=$action")
-                    return
-                }
                 val replyIfMain = isMainProcess()
                 when (action) {
                     ConfigKeys.ACTION_QUERY_STATUS -> {
+                        if (expectedToken.isNotEmpty() && incomingToken != expectedToken) {
+                            ModuleLogger.w("IPC", "Rejected unauthorized broadcast action=$action")
+                            return
+                        }
                         if (replyIfMain) sendStatusReply(app, expectedToken)
                     }
                     ConfigKeys.ACTION_CLEAR_DEXKIT_CACHE -> {
+                        if (expectedToken.isEmpty() || incomingToken != expectedToken) {
+                            ModuleLogger.w("IPC", "Rejected unauthorized mutating broadcast action=$action")
+                            return
+                        }
+                        if (!replyIfMain) return
                         DexKitCache.clear()
-                        if (replyIfMain) sendStatusReply(app, expectedToken)
+                        sendStatusReply(app, expectedToken)
                     }
                     ConfigKeys.ACTION_RESCAN_DEXKIT -> {
-                        triggerRescan(app, expectedToken, replyIfMain)
+                        if (expectedToken.isEmpty() || incomingToken != expectedToken) {
+                            ModuleLogger.w("IPC", "Rejected unauthorized mutating broadcast action=$action")
+                            return
+                        }
+                        if (!replyIfMain) return
+                        triggerRescan(app, expectedToken)
                     }
                 }
             }
@@ -73,7 +89,7 @@ class HostIpcBridge(
         }
     }
 
-    private fun triggerRescan(app: Application, token: String, replyIfMain: Boolean) {
+    private fun triggerRescan(app: Application, token: String) {
         if (!rescanInProgress.compareAndSet(false, true)) {
             ModuleLogger.i("DexKit", "Rescan already in progress, ignoring duplicate request")
             return
@@ -82,14 +98,14 @@ class HostIpcBridge(
             try {
                 DexKitCache.clear()
                 IntegrityRegistry.dexKitStatus = "正在扫描 DexKit..."
-                if (replyIfMain) sendStatusReply(app, token)
+                sendStatusReply(app, token)
                 onManualRescan(app)
                 ModuleLogger.i("DexKit", "Manual rescan completed: ${IntegrityRegistry.dexKitStatus}")
             } catch (t: Throwable) {
                 ModuleLogger.e("DexKit", "Manual rescan failed", t)
             } finally {
                 rescanInProgress.set(false)
-                if (replyIfMain) sendStatusReply(app, token)
+                sendStatusReply(app, token)
             }
         }, "XiaoAiOpenAI-DexKitRescan").start()
     }

@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.wahaya1122.xiaoaiopenai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 250
-        versionName = "2.5.0"
+        versionCode = 260
+        versionName = "2.6.0"
     }
 
     signingConfigs {
@@ -68,7 +68,7 @@ kotlin {
     }
 }
 
-// libxposed:service:102.0.0 declares minCompileSdk=37 in AAR metadata while AGP 8.10.1 targets compileSdk 36.
+// libxposed:service:102.0.0 and miuix:0.9.4 declare minCompileSdk=37 in AAR metadata while AGP 8.10.1 targets compileSdk 36.
 tasks.matching { it.name.contains("AarMetadata") }.configureEach {
     enabled = false
 }
@@ -77,12 +77,15 @@ dependencies {
     compileOnly("io.github.libxposed:api:102.0.0")
     implementation("io.github.libxposed:service:102.0.0")
 
-    implementation(platform("androidx.compose:compose-bom:2025.02.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.4")
+    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.4")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.luckypray:dexkit:2.2.0")

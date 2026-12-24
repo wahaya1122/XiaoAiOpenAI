@@ -13,8 +13,8 @@ enum class ThinkingLevel(
     val isEnabled: Boolean
         get() = this != OFF
 
-    val responsesEffort: String
-        get() = if (this == OFF) "none" else wireId
+    val responsesEffort: String?
+        get() = if (this == OFF) null else wireId
 
     companion object {
         fun fromWireId(raw: String?, default: ThinkingLevel = OFF): ThinkingLevel {

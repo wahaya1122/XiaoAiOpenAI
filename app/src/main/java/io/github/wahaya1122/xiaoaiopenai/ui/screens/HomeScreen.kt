@@ -20,9 +20,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.wahaya1122.xiaoaiopenai.BuildConfig
@@ -39,22 +38,27 @@ import io.github.wahaya1122.xiaoaiopenai.data.HookState
 import io.github.wahaya1122.xiaoaiopenai.data.HostStatusSnapshot
 import io.github.wahaya1122.xiaoaiopenai.domain.BridgeMode
 import io.github.wahaya1122.xiaoaiopenai.domain.ModuleConfig
+import io.github.wahaya1122.xiaoaiopenai.ui.components.AppDivider
 import io.github.wahaya1122.xiaoaiopenai.ui.components.AppText
+import io.github.wahaya1122.xiaoaiopenai.ui.components.MetricTile
 import io.github.wahaya1122.xiaoaiopenai.ui.components.OutlinedActionButton
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SectionHeader
+import io.github.wahaya1122.xiaoaiopenai.ui.components.StatusBadge
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SurfaceCard
 import io.github.wahaya1122.xiaoaiopenai.ui.components.TonalButton
 import io.github.wahaya1122.xiaoaiopenai.ui.components.accentColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.errorColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.secondaryTextColor
+import io.github.wahaya1122.xiaoaiopenai.ui.components.subtleContainerColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.successColor
+import io.github.wahaya1122.xiaoaiopenai.ui.components.warningColor
 import io.github.wahaya1122.xiaoaiopenai.ui.theme.LocalIsDarkTheme
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @Composable
 fun HomeScreen(
+    modifier: Modifier = Modifier,
     contentPadding: PaddingValues,
     xposedConnected: Boolean,
     usingRemotePrefs: Boolean,
@@ -69,14 +73,21 @@ fun HomeScreen(
 
     val failedCount = status.hooks.count { it.state == HookState.FAILED }
     val okCount = status.hooks.count { it.state != HookState.FAILED }
+    val activeModesCount = BridgeMode.entries.count { mode ->
+        val enabledOverride = if (mode == BridgeMode.VOICE) cfg.hookVoiceOverlay else true
+        val modeCfg = cfg.modeConfig(mode)
+        val provider = cfg.findProvider(modeCfg.providerId)
+        val model = modeCfg.model.ifBlank { provider?.primaryModelOrEmpty().orEmpty() }
+        cfg.enabled && enabledOverride && modeCfg.enabled && provider != null && provider.isValid && model.isNotBlank()
+    }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
             top = contentPadding.calculateTopPadding() + 12.dp,
-            bottom = contentPadding.calculateBottomPadding() + 20.dp
+            bottom = contentPadding.calculateBottomPadding() + 24.dp
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -88,20 +99,56 @@ fun HomeScreen(
                 status = status,
                 okCount = okCount,
                 failedCount = failedCount,
+                activeModesCount = activeModesCount,
+                providerCount = cfg.providers.size,
                 onRefreshStatus = onRefreshStatus,
                 onRescanDexKit = onRescanDexKit,
                 onClearDexKitCache = onClearDexKitCache
             )
         }
 
+        if (!usingRemotePrefs) {
+            item {
+                val warnBg = if (LocalIsDarkTheme.current) Color(0xFF3A2B12) else Color(0xFFFFF4DE)
+                SurfaceCard(containerColor = warnBg, insidePadding = 14.dp) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = warningColor(),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            AppText("当前使用本地回退存储", fontSize = 14, fontWeight = FontWeight.SemiBold)
+                            AppText(
+                                "未能连接 LSPosed RemotePreferences，修改暂不会同步至超级小爱宿主进程。请在管理器中激活模块并重启后重新打开。",
+                                fontSize = 12,
+                                color = secondaryTextColor()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             SectionHeader("模式桥接概览")
             SurfaceCard {
-                InfoLine(
-                    "全局总开关",
-                    if (cfg.enabled) "已开启" else "已关闭（全部直连官方）",
-                    valueColor = if (cfg.enabled) successColor() else secondaryTextColor()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppText("全局总开关", fontSize = 13, color = secondaryTextColor())
+                    StatusBadge(
+                        text = if (cfg.enabled) "已开启" else "官方直连",
+                        tint = if (cfg.enabled) successColor() else secondaryTextColor()
+                    )
+                }
+                AppDivider()
                 BridgeMode.entries.forEach { mode ->
                     ModeOverviewRow(
                         label = mode.title,
@@ -115,8 +162,9 @@ fun HomeScreen(
         item {
             SectionHeader("最近一次请求")
             SurfaceCard {
+                val locale = LocalLocale.current.platformLocale
                 val timeStr = if (status.lastRequestTime > 0L) {
-                    SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(status.lastRequestTime))
+                    SimpleDateFormat("HH:mm:ss", locale).format(Date(status.lastRequestTime))
                 } else {
                     "-"
                 }
@@ -137,17 +185,25 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AppText(
-                            "共 ${status.hooks.size} 个挂载点（正常 $okCount · 失败 $failedCount）",
-                            fontSize = 13,
-                            color = secondaryTextColor()
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            AppText(
+                                "共 ${status.hooks.size} 个挂载点",
+                                fontSize = 14,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            AppText(
+                                "正常 $okCount · 异常 $failedCount",
+                                fontSize = 12,
+                                color = if (failedCount > 0) warningColor() else secondaryTextColor()
+                            )
+                        }
                         OutlinedActionButton(
                             text = if (expandHooks) "收起" else "展开详情",
                             onClick = { expandHooks = !expandHooks }
                         )
                     }
                     if (expandHooks) {
+                        AppDivider()
                         status.hooks.forEach { item ->
                             val stColor = when (item.state) {
                                 HookState.OK -> successColor()
@@ -158,18 +214,26 @@ fun HomeScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .padding(10.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(subtleContainerColor())
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    AppText(item.title, fontSize = 13, fontWeight = FontWeight.SemiBold)
-                                    AppText(item.state.name, fontSize = 12, fontWeight = FontWeight.Bold, color = stColor)
+                                    AppText(
+                                        item.title,
+                                        fontSize = 13,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    StatusBadge(text = item.state.wireId.uppercase(), tint = stColor)
                                 }
-                                AppText(item.target, fontSize = 11, color = secondaryTextColor())
+                                AppText(item.target, fontSize = 11, color = secondaryTextColor(), maxLines = 2)
                                 AppText(item.detail, fontSize = 12, color = secondaryTextColor())
                             }
                         }
@@ -188,6 +252,8 @@ private fun HeroStatusCard(
     status: HostStatusSnapshot,
     okCount: Int,
     failedCount: Int,
+    activeModesCount: Int,
+    providerCount: Int,
     onRefreshStatus: () -> Unit,
     onRescanDexKit: () -> Unit,
     onClearDexKitCache: () -> Unit
@@ -195,13 +261,13 @@ private fun HeroStatusCard(
     val isDark = LocalIsDarkTheme.current
     val heroBg = when {
         status.connected && failedCount == 0 ->
-            if (isDark) Color(0xFF153424) else Color(0xFFDDF3E4)
+            if (isDark) Color(0xFF132D20) else Color(0xFFDCF3E5)
         status.connected && failedCount > 0 ->
             if (isDark) Color(0xFF3A2B12) else Color(0xFFFFF0D4)
         xposedConnected ->
-            if (isDark) Color(0xFF1D2C3F) else Color(0xFFDCEAFE)
+            if (isDark) Color(0xFF19283B) else Color(0xFFDCEAFE)
         else ->
-            if (isDark) Color(0xFF3D1D1D) else Color(0xFFFCE3E3)
+            if (isDark) Color(0xFF3B1D1D) else Color(0xFFFCE3E3)
     }
     val heroIcon = when {
         status.connected && failedCount == 0 -> Icons.Filled.CheckCircle
@@ -211,20 +277,26 @@ private fun HeroStatusCard(
     }
     val heroTint = when {
         status.connected && failedCount == 0 -> successColor()
-        status.connected && failedCount > 0 -> Color(0xFFD97706)
+        status.connected && failedCount > 0 -> warningColor()
         xposedConnected -> accentColor()
         else -> errorColor()
     }
     val heroTitle = when {
         status.connected && failedCount == 0 -> "模块运行正常"
-        status.connected && failedCount > 0 -> "部分 Hook 异常 ($failedCount 项)"
+        status.connected && failedCount > 0 -> "部分 Hook 异常"
         xposedConnected -> "等待宿主连接"
         else -> "模块未激活"
     }
+    val heroBadge = when {
+        status.connected && failedCount == 0 -> "已连接"
+        status.connected && failedCount > 0 -> "$failedCount 项异常"
+        xposedConnected -> "待同步"
+        else -> "未激活"
+    }
     val heroSubtitle = when {
-        status.connected -> "宿主：${status.hostVersion} · Hook $okCount/${status.hooks.size}"
-        xposedConnected -> "LSPosed 已连接，请打开一次超级小爱以同步状态"
-        else -> "请在 LSPosed 中勾选「超级小爱」作用域并重启宿主"
+        status.connected -> "宿主 ${status.hostVersion}"
+        xposedConnected -> "LSPosed 已连接，请打开一次超级小爱同步状态"
+        else -> "请在 LSPosed 勾选「超级小爱」作用域并重启宿主"
     }
 
     SurfaceCard(containerColor = heroBg) {
@@ -234,7 +306,7 @@ private fun HeroStatusCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(46.dp)
                     .clip(CircleShape)
                     .background(heroTint.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
@@ -246,15 +318,45 @@ private fun HeroStatusCard(
                     modifier = Modifier.size(26.dp)
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
-                AppText(heroTitle, fontSize = 18, fontWeight = FontWeight.Bold)
-                AppText(heroSubtitle, fontSize = 13, color = secondaryTextColor())
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppText(heroTitle, fontSize = 18, fontWeight = FontWeight.Bold)
+                    StatusBadge(text = heroBadge, tint = heroTint)
+                }
+                AppText(heroSubtitle, fontSize = 12, color = secondaryTextColor(), maxLines = 2)
             }
         }
-        HorizontalDivider(color = heroTint.copy(alpha = 0.18f))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MetricTile(
+                label = "Hook 正常",
+                value = if (status.connected) "$okCount/${status.hooks.size}" else "-",
+                valueColor = if (status.connected && failedCount == 0) successColor() else heroTint,
+                modifier = Modifier.weight(1f)
+            )
+            MetricTile(
+                label = "启用模式",
+                value = "$activeModesCount/4",
+                valueColor = if (activeModesCount > 0) accentColor() else secondaryTextColor(),
+                modifier = Modifier.weight(1f)
+            )
+            MetricTile(
+                label = "提供商",
+                value = providerCount.toString(),
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        AppDivider(modifier = Modifier.padding(vertical = 2.dp))
         InfoLine("模块版本", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         InfoLine("Xposed 框架", frameworkInfo)
-        InfoLine("配置通道", if (usingRemotePrefs) "RemotePreferences (已同步)" else "本地回退存储")
+        InfoLine("配置通道", if (usingRemotePrefs) "RemotePreferences" else "本地回退存储")
         InfoLine("DexKit 与缓存", status.dexKitStatus)
 
         Row(
@@ -279,17 +381,40 @@ private fun ModeOverviewRow(
     val provider = cfg.findProvider(modeCfg.providerId)
     val active = cfg.enabled && enabledOverride && modeCfg.enabled && provider != null && provider.isValid
     val modelText = modeCfg.model.ifBlank { provider?.primaryModelOrEmpty().orEmpty() }
+    val dotColor = when {
+        active && modelText.isNotBlank() -> successColor()
+        cfg.enabled && enabledOverride && modeCfg.enabled -> warningColor()
+        else -> secondaryTextColor().copy(alpha = 0.5f)
+    }
     val summary = when {
         !cfg.enabled || !enabledOverride || !modeCfg.enabled -> "官方直连"
-        provider == null || !provider.isValid -> "已启用（未配置有效提供商）"
+        provider == null || !provider.isValid -> "未配置有效提供商"
         modelText.isBlank() -> "${provider.name} · 未选模型"
         else -> "${provider.name} · $modelText"
     }
-    InfoLine(
-        label = label,
-        value = summary,
-        valueColor = if (active && modelText.isNotBlank()) accentColor() else secondaryTextColor()
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            AppText(label, fontSize = 13, fontWeight = FontWeight.Medium)
+        }
+        Spacer(Modifier.width(12.dp))
+        AppText(
+            text = summary,
+            fontSize = 13,
+            fontWeight = FontWeight.Medium,
+            color = if (active && modelText.isNotBlank()) accentColor() else secondaryTextColor(),
+            maxLines = 1
+        )
+    }
 }
 
 @Composable

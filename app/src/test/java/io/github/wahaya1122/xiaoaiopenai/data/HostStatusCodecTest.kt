@@ -46,4 +46,21 @@ class HostStatusCodecTest {
         assertFalse(decoded.connected)
         assertTrue(decoded.hooks.isEmpty())
     }
+
+    @Test
+    fun decode_acceptsLegacyUppercaseAndLowercaseWireIds() {
+        val json = """
+            {
+              "hooks": [
+                {"id": "1", "title": "A", "target": "t", "state": "OK", "detail": ""},
+                {"id": "2", "title": "B", "target": "t", "state": "failed", "detail": ""},
+                {"id": "3", "title": "C", "target": "t", "state": "unknown", "detail": ""}
+              ]
+            }
+        """.trimIndent()
+        val decoded = HostStatusCodec.decode(json)
+        assertEquals(HookState.OK, decoded.hooks[0].state)
+        assertEquals(HookState.FAILED, decoded.hooks[1].state)
+        assertEquals(HookState.PENDING, decoded.hooks[2].state)
+    }
 }

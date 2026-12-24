@@ -35,8 +35,8 @@ object ApiClient {
         baseUrl: String,
         apiKey: String
     ): FetchModelsResult = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) {
-            return@withContext FetchModelsResult(false, message = "请先填写 API Key")
+        if (apiKey.isBlank() && !UrlUtils.isLocalOrLanUrl(baseUrl)) {
+            return@withContext FetchModelsResult(false, message = "请先填写 API Key（本地/局域网地址可留空）")
         }
         val endpoint = UrlUtils.buildModelsEndpoint(baseUrl, protocol)
         try {
@@ -76,7 +76,7 @@ object ApiClient {
         if (provider == null) {
             return@withContext TestResult(false, "请先选择提供商")
         }
-        if (provider.apiKey.isBlank()) {
+        if (provider.apiKey.isBlank() && !UrlUtils.isLocalOrLanUrl(provider.baseUrl)) {
             return@withContext TestResult(false, "提供商「${provider.name}」未填写 API Key")
         }
         val modelId = modeCfg.model.trim().ifEmpty { provider.primaryModelOrEmpty() }
@@ -130,6 +130,7 @@ object ApiClient {
     ): HttpResponse {
         var conn: HttpURLConnection? = null
         try {
+            val trimmedKey = apiKey.trim()
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = connectTimeoutMs
@@ -140,10 +141,12 @@ object ApiClient {
                     setRequestProperty("Content-Type", "application/json")
                 }
                 if (protocol == Protocol.ANTHROPIC) {
-                    setRequestProperty("x-api-key", apiKey.trim())
+                    if (trimmedKey.isNotEmpty()) {
+                        setRequestProperty("x-api-key", trimmedKey)
+                    }
                     setRequestProperty("anthropic-version", ANTHROPIC_VERSION)
-                } else {
-                    setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+                } else if (trimmedKey.isNotEmpty()) {
+                    setRequestProperty("Authorization", "Bearer $trimmedKey")
                 }
             }
             if (body != null) {
@@ -237,8 +240,11 @@ object ApiClient {
 
             Protocol.OPENAI_RESPONSES -> {
                 root.put("input", TEST_PROMPT)
-                root.put("max_output_tokens", 64)
-                root.put("reasoning", JSONObject().put("effort", modeCfg.thinking.responsesEffort))
+                root.put("max_output_tokens", if (modeCfg.thinking.isEnabled) 512 else 64)
+                val effort = modeCfg.thinking.responsesEffort
+                if (effort != null) {
+                    root.put("reasoning", JSONObject().put("effort", effort))
+                }
                 if (systemPrompt != null) {
                     root.put("instructions", systemPrompt)
                 }
@@ -246,7 +252,7 @@ object ApiClient {
             }
 
             Protocol.OPENAI_CHAT -> {
-                root.put("max_tokens", 64)
+                root.put("max_tokens", if (modeCfg.thinking.isEnabled) 512 else 64)
                 root.put("temperature", modeCfg.temperature)
                 if (modeCfg.thinking.isEnabled) {
                     root.put("reasoning_effort", modeCfg.thinking.wireId)
@@ -267,10 +273,13 @@ object ApiClient {
             val text = when (protocol) {
                 Protocol.ANTHROPIC -> extractAnthropicText(json)
                 Protocol.OPENAI_RESPONSES -> extractResponsesText(json)
-                Protocol.OPENAI_CHAT -> json.optJSONArray("choices")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("message")
-                    ?.optString("content")
+                Protocol.OPENAI_CHAT -> {
+                    val msg = json.optJSONArray("choices")
+                        ?.optJSONObject(0)
+                        ?.optJSONObject("message")
+                    msg?.optString("content")?.takeIf { it.isNotBlank() }
+                        ?: msg?.optString("reasoning_content")?.takeIf { it.isNotBlank() }
+                }
             }
             text?.trim()?.take(60)?.ifBlank { "响应正常" } ?: "响应正常"
         } catch (_: Throwable) {

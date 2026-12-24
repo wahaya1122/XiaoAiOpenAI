@@ -3,11 +3,20 @@ package io.github.wahaya1122.xiaoaiopenai.data
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class HookState {
-    PENDING,
-    OK,
-    FALLBACK,
-    FAILED
+enum class HookState(val wireId: String) {
+    PENDING("pending"),
+    OK("ok"),
+    FALLBACK("fallback"),
+    FAILED("failed");
+
+    companion object {
+        fun fromWireId(raw: String?): HookState {
+            val normalized = raw?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull {
+                it.wireId == normalized || it.name.lowercase() == normalized
+            } ?: PENDING
+        }
+    }
 }
 
 data class HookRecord(
@@ -41,7 +50,7 @@ object HostStatusCodec {
                     .put("id", r.id)
                     .put("title", r.title)
                     .put("target", r.target)
-                    .put("state", r.state.name)
+                    .put("state", r.state.wireId)
                     .put("detail", r.detail)
             )
         }
@@ -66,9 +75,7 @@ object HostStatusCodec {
                 if (hooksArr != null) {
                     for (i in 0 until hooksArr.length()) {
                         val obj = hooksArr.optJSONObject(i) ?: continue
-                        val state = runCatching {
-                            HookState.valueOf(obj.optString("state", HookState.PENDING.name))
-                        }.getOrDefault(HookState.PENDING)
+                        val state = HookState.fromWireId(obj.optString("state", HookState.PENDING.wireId))
                         add(
                             HookRecord(
                                 id = obj.optString("id"),

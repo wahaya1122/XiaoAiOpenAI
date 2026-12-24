@@ -83,8 +83,33 @@ class BridgeModelsTest {
         assertEquals(Protocol.OPENAI_RESPONSES, Protocol.fromWireId("openai-responses"))
         assertEquals(Protocol.OPENAI_CHAT, Protocol.fromWireId("unknown"))
 
-        assertEquals("none", ThinkingLevel.OFF.responsesEffort)
+        assertNull(ThinkingLevel.OFF.responsesEffort)
         assertEquals("high", ThinkingLevel.HIGH.responsesEffort)
         assertEquals(ThinkingLevel.LOW, ThinkingLevel.fromWireId("LOW"))
+
+        assertEquals(UiStyle.MIUIX, UiStyle.fromCode(0))
+        assertEquals(UiStyle.MATERIAL3, UiStyle.fromCode(1))
+        assertEquals(UiStyle.MIUIX, UiStyle.fromCode(99))
+    }
+
+    @Test
+    fun providerValidity_allowsBlankApiKeyOnlyForLocalOrLanUrls() {
+        val local = ProviderConfig(
+            id = "local",
+            name = "Ollama",
+            baseUrl = "http://192.168.1.20:11434/v1",
+            apiKey = "",
+            models = listOf("qwen2.5:7b")
+        )
+        assertTrue(local.isValid)
+
+        val remoteNoKey = ProviderConfig(
+            id = "remote",
+            name = "OpenAI",
+            baseUrl = "https://api.openai.com/v1",
+            apiKey = "",
+            models = listOf("gpt-4o-mini")
+        )
+        assertEquals(false, remoteNoKey.isValid)
     }
 }

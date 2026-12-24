@@ -1,14 +1,15 @@
-### v2.5.0 更新内容
+### v2.6.0 更新内容
 
-- **项目结构全面重构**：拆分为清晰的 `domain / data / hook (dexkit, ipc, pipeline) / net / util / ui` 分层架构，将原 540 行 `XiaoAiOpenAiModule` 解耦为轻量化入口与 4 个独立 Hook 管线，并引入强类型枚举（`Protocol` / `ThinkingLevel` / `BridgeMode` / `ThemeMode`）与统一状态编解码器（`HostStatusCodec`）。
-- **DexKit 与稳定性加固**：
-  - 精简 `HookLocator` 检索样板代码，移除冗余 `usedFallback` 逻辑；
-  - `DexKitCache` 写入升级为跨进程文件锁 + 临时文件原子替换，避免进程异常终止导致缓存损坏；
-  - 手动触发 DexKit 扫描增加并发重入保护；
-  - 修复只读 `RemotePreferences` 场景下旧版配置自动迁移可能抛出的写入异常；
-  - `ThinkingParamsHook` 改用 `WeakHashMap` 关联配置对象并同步保留 `anthropicForceTempOne` 回退值。
-- **体验与接口修复**：
-  - 连通性测试同步携带全局提示词替换参数，并完整支持 OpenAI Responses API 的 `output[].content[].text` 响应摘要解析；
-  - 提供商远程模型列表新增关键字筛选，删除提供商增加二次确认弹窗；
-  - 修复温度小数输入过程中被提前格式化重置的问题；
-  - 优化 `XposedService` 监听持有方式以避免 Activity 泄漏，并新增 GitHub Actions 自动编译与单元测试 CI。
+- **超级小爱 8.2.90.11316 静态逆向验证**：逐项核验 `LLMConfig`、`ProviderCompat`、`DynLlmClient`、`OpenAIClient` / `OpenAIResponsesClient` / `AnthropicClient`、`AiModeManager`、`MiClawRoutingStrategy`、`FORCE_MAIN`、语音浮层与 `UiAgent` 等 8 个核心 Hook 目标，全部保持兼容（并补充 `component1..15` 读取回退）。
+- **全新 Miuix ↔ Material 3 双风格界面与视觉打磨**：
+  - 集成 **Miuix 0.9.4**（HyperOS 原生大标题、折叠顶栏、圆角卡片与 Preference 列表），支持在「设置 → 界面风格」中实时无缝切换 **Miuix / Material 3**，无需重启；
+  - 新增自定义渐变矢量自适应应用图标，并修复手动切换深浅色主题时系统状态栏/导航栏图标未同步反色的问题；
+  - 主页新增关键指标栏与未连接 `RemotePreferences` 提醒横幅；桥接页新增语音浮层未开启提示、可滚动搜索弹窗与延迟徽章；提供商页新增常用预设与 `LazyColumn` 远程模型列表。
+- **稳定性、安全性与协议兼容修复**：
+  - 修复 `DexKitCache` 嵌套 `FileChannel.lock()` 重入异常，改用唯一临时文件并支持按会话批量原子落盘；
+  - 限制清除缓存/重新扫描 IPC 指令仅在宿主主进程执行，并修复客户端/宿主端空 Token 绕过校验的安全隐患；
+  - 修复 Android 8.x (`minSdk 26`) 读取 `longVersionCode` 的 API 兼容问题；
+  - `ThinkingParamsHook` 改为引用身份弱键避免相同配置冲突；OpenAI Responses 关闭思考时不再注入 `reasoning.effort = "none"`；Anthropic 扩展思考时自动移除冲突的 `top_p`；
+  - 修复 `VoiceOverlayHook` 的 `WeakReference` 持有、可重试钩子注册与合成 Intent 清理 `queryOrigin`/`aiMemoryParam`；
+  - 修复 `UrlUtils` 剥离带子路径代理 `/v1` 的问题，新增局域网/本地免 API Key 模型支持（含明文 HTTP 网络配置）；
+  - 新增 JSON 配置导入/导出（自动排除本机 IPC Token），并内置 Gradle 8.13 Wrapper 与 CI `lintDebug` / `assembleRelease` 验证。

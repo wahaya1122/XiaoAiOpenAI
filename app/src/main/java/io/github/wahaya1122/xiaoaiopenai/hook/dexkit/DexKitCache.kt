@@ -6,6 +6,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.lang.reflect.Method
 import java.util.Properties
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
 object DexKitCache {
@@ -17,6 +18,9 @@ object DexKitCache {
     private val props = Properties()
     private val cacheHits = AtomicInteger(0)
     private val scanWrites = AtomicInteger(0)
+
+    private var batchDepth = 0
+    private var batchDirty = false
 
     @Volatile
     private var cacheFile: File? = null
@@ -50,6 +54,7 @@ object DexKitCache {
         lockFile = File(filesDir, LOCK_FILE_NAME)
         synchronized(lock) {
             cacheFile = file
+            batchDirty = false
             withFileLock {
                 props.clear()
                 if (file.exists()) {
@@ -63,12 +68,30 @@ object DexKitCache {
                 if (cachedFp != fingerprint) {
                     props.clear()
                     props.setProperty(KEY_APK_FINGERPRINT, fingerprint)
-                    saveLocked()
+                    saveUnderFileLockLocked(file)
                     ModuleLogger.i("DexKitCache", "Host APK changed ($cachedFp -> $fingerprint), cache reset")
                 }
             }
         }
         updateStatusSummary()
+    }
+
+    fun beginBatch() {
+        synchronized(lock) {
+            batchDepth++
+        }
+    }
+
+    fun flushBatch() {
+        synchronized(lock) {
+            if (batchDepth > 0) {
+                batchDepth--
+            }
+            if (batchDepth == 0 && batchDirty) {
+                batchDirty = false
+                saveLocked()
+            }
+        }
     }
 
     fun getCachedClass(key: String, cl: ClassLoader): Class<*>? {
@@ -86,7 +109,11 @@ object DexKitCache {
     fun putClass(key: String, cls: Class<*>) {
         synchronized(lock) {
             props.setProperty("cls_$key", cls.name)
-            saveLocked()
+            if (batchDepth > 0) {
+                batchDirty = true
+            } else {
+                saveLocked()
+            }
         }
         scanWrites.incrementAndGet()
         updateStatusSummary()
@@ -116,7 +143,11 @@ object DexKitCache {
         val params = method.parameterTypes.joinToString(",") { it.name }
         synchronized(lock) {
             props.setProperty("mtd_$key", "${method.declaringClass.name}#${method.name}#$params")
-            saveLocked()
+            if (batchDepth > 0) {
+                batchDirty = true
+            } else {
+                saveLocked()
+            }
         }
         scanWrites.incrementAndGet()
         updateStatusSummary()
@@ -129,6 +160,7 @@ object DexKitCache {
             if (!fp.isNullOrBlank()) {
                 props.setProperty(KEY_APK_FINGERPRINT, fp)
             }
+            batchDirty = false
             val file = cacheFile
             withFileLock {
                 if (file != null && file.exists()) {
@@ -140,6 +172,10 @@ object DexKitCache {
             IntegrityRegistry.dexKitStatus = "缓存已清除（待重新扫描）"
             ModuleLogger.i("DexKitCache", "Cache cleared by user")
         }
+    }
+
+    internal fun getSnapshotForTest(): Map<String, String> = synchronized(lock) {
+        props.stringPropertyNames().associateWith { props.getProperty(it) }
     }
 
     private fun updateStatusSummary() {
@@ -156,27 +192,31 @@ object DexKitCache {
     private fun saveLocked() {
         val file = cacheFile ?: return
         withFileLock {
-            try {
-                if (file.exists()) {
-                    val diskProps = Properties()
-                    runCatching { file.inputStream().use { diskProps.load(it) } }
-                    val fp = props.getProperty(KEY_APK_FINGERPRINT)
-                    if (fp != null && diskProps.getProperty(KEY_APK_FINGERPRINT) == fp) {
-                        for ((k, v) in props) {
-                            diskProps[k] = v
-                        }
-                        props.clear()
-                        props.putAll(diskProps)
+            saveUnderFileLockLocked(file)
+        }
+    }
+
+    private fun saveUnderFileLockLocked(file: File) {
+        try {
+            if (file.exists()) {
+                val diskProps = Properties()
+                runCatching { file.inputStream().use { diskProps.load(it) } }
+                val fp = props.getProperty(KEY_APK_FINGERPRINT)
+                if (fp != null && diskProps.getProperty(KEY_APK_FINGERPRINT) == fp) {
+                    for ((k, v) in props) {
+                        diskProps[k] = v
                     }
+                    props.clear()
+                    props.putAll(diskProps)
                 }
-                val tmpFile = File(file.parentFile, "${file.name}.tmp")
-                tmpFile.outputStream().use { props.store(it, "XiaoAiOpenAI DexKit Cache") }
-                if (!tmpFile.renameTo(file)) {
-                    file.outputStream().use { props.store(it, "XiaoAiOpenAI DexKit Cache") }
-                    runCatching { tmpFile.delete() }
-                }
-            } catch (_: Throwable) {
             }
+            val tmpFile = File(file.parentFile, "${file.name}.${UUID.randomUUID()}.tmp")
+            tmpFile.outputStream().use { props.store(it, "XiaoAiOpenAI DexKit Cache") }
+            if (!tmpFile.renameTo(file)) {
+                file.outputStream().use { props.store(it, "XiaoAiOpenAI DexKit Cache") }
+                runCatching { tmpFile.delete() }
+            }
+        } catch (_: Throwable) {
         }
     }
 

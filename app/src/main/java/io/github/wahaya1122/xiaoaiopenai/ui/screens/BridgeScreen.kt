@@ -1,5 +1,6 @@
 package io.github.wahaya1122.xiaoaiopenai.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -8,9 +9,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -32,12 +39,14 @@ import io.github.wahaya1122.xiaoaiopenai.domain.ThinkingLevel
 import io.github.wahaya1122.xiaoaiopenai.net.ApiClient
 import io.github.wahaya1122.xiaoaiopenai.net.TestResult
 import io.github.wahaya1122.xiaoaiopenai.ui.components.AppDialog
+import io.github.wahaya1122.xiaoaiopenai.ui.components.AppDivider
 import io.github.wahaya1122.xiaoaiopenai.ui.components.AppText
 import io.github.wahaya1122.xiaoaiopenai.ui.components.AppTextField
 import io.github.wahaya1122.xiaoaiopenai.ui.components.ClickableSettingRow
 import io.github.wahaya1122.xiaoaiopenai.ui.components.PrimaryButton
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SectionHeader
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SelectableChip
+import io.github.wahaya1122.xiaoaiopenai.ui.components.StatusBadge
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SurfaceCard
 import io.github.wahaya1122.xiaoaiopenai.ui.components.SwitchSettingRow
 import io.github.wahaya1122.xiaoaiopenai.ui.components.TonalButton
@@ -45,10 +54,12 @@ import io.github.wahaya1122.xiaoaiopenai.ui.components.accentColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.errorColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.secondaryTextColor
 import io.github.wahaya1122.xiaoaiopenai.ui.components.successColor
+import io.github.wahaya1122.xiaoaiopenai.ui.components.warningColor
 import kotlinx.coroutines.launch
 
 @Composable
 fun BridgeScreen(
+    modifier: Modifier = Modifier,
     contentPadding: PaddingValues,
     cfg: ModuleConfig,
     onUpdateConfig: (ModuleConfig) -> Unit,
@@ -59,12 +70,12 @@ fun BridgeScreen(
     val testResultMap = remember { mutableStateMapOf<BridgeMode, TestResult>() }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
             top = contentPadding.calculateTopPadding() + 12.dp,
-            bottom = contentPadding.calculateBottomPadding() + 20.dp
+            bottom = contentPadding.calculateBottomPadding() + 24.dp
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -105,7 +116,7 @@ fun BridgeScreen(
                 SurfaceCard {
                     AppText("尚未配置 API 提供商", fontSize = 15, fontWeight = FontWeight.SemiBold)
                     AppText(
-                        "请先在「提供商」页面添加 OpenAI / Anthropic 等 API 提供商与模型，再回到此处为各个模式分配模型。",
+                        "请先在「提供商」页面添加 OpenAI / Anthropic / 本地 Ollama 等 API 提供商与模型，再回到此处为各个模式分配模型。",
                         fontSize = 13,
                         color = secondaryTextColor()
                     )
@@ -126,6 +137,10 @@ fun BridgeScreen(
                     mode = mode,
                     providers = cfg.providers,
                     modeCfg = modeCfg,
+                    voiceOverlayDisabled = mode == BridgeMode.VOICE && !cfg.hookVoiceOverlay,
+                    onEnableVoiceOverlay = {
+                        onUpdateConfig(cfg.copy(hookVoiceOverlay = true))
+                    },
                     isTesting = testingMap[mode] == true,
                     testResult = testResultMap[mode],
                     onChange = { updated -> onUpdateConfig(cfg.withModeConfig(mode, updated)) },
@@ -156,6 +171,8 @@ private fun BridgeModeCard(
     mode: BridgeMode,
     providers: List<ProviderConfig>,
     modeCfg: BridgeModeConfig,
+    voiceOverlayDisabled: Boolean,
+    onEnableVoiceOverlay: () -> Unit,
     isTesting: Boolean,
     testResult: TestResult?,
     onChange: (BridgeModeConfig) -> Unit,
@@ -182,7 +199,29 @@ private fun BridgeModeCard(
             onCheckedChange = { onChange(modeCfg.copy(enabled = it)) }
         )
 
-        HorizontalDivider()
+        if (voiceOverlayDisabled) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(warningColor().copy(alpha = 0.12f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppText(
+                    "设置中的「接管语音浮层」已关闭，当前语音模式不会生效",
+                    fontSize = 12,
+                    color = warningColor(),
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onEnableVoiceOverlay) {
+                    AppText("开启", fontSize = 12, fontWeight = FontWeight.SemiBold, color = warningColor())
+                }
+            }
+        }
+
+        AppDivider()
 
         ClickableSettingRow(
             title = "提供商",
@@ -232,25 +271,30 @@ private fun BridgeModeCard(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TonalButton(
-                text = if (isTesting) "测试中..." else "连通性测试",
-                onClick = onTest,
-                enabled = !isTesting,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        TonalButton(
+            text = if (isTesting) "测试中..." else "连通性测试",
+            onClick = onTest,
+            enabled = !isTesting,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         if (testResult != null) {
-            AppText(
-                text = testResult.message,
-                fontSize = 12,
-                color = if (testResult.success) successColor() else errorColor()
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatusBadge(
+                    text = if (testResult.success) "${testResult.latencyMs}ms" else "失败",
+                    tint = if (testResult.success) successColor() else errorColor()
+                )
+                AppText(
+                    text = testResult.message,
+                    fontSize = 12,
+                    color = if (testResult.success) successColor() else errorColor(),
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 
@@ -262,22 +306,30 @@ private fun BridgeModeCard(
             if (providers.isEmpty()) {
                 AppText("暂无可用提供商，请先在「提供商」页面添加。", fontSize = 13, color = secondaryTextColor())
             } else {
-                providers.forEach { p ->
-                    val isSelected = p.id == modeCfg.providerId
-                    ClickableSettingRow(
-                        title = p.name,
-                        subtitle = "${p.protocol.displayName} · ${p.models.size} 个模型",
-                        trailingText = if (isSelected) "当前" else "选择",
-                        onClick = {
-                            val nextModel = if (modeCfg.model in p.models) {
-                                modeCfg.model
-                            } else {
-                                p.primaryModelOrEmpty()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    providers.forEach { p ->
+                        val isSelected = p.id == modeCfg.providerId
+                        ClickableSettingRow(
+                            title = p.name,
+                            subtitle = "${p.protocol.displayName} · ${p.models.size} 个模型",
+                            trailingText = if (isSelected) "当前" else "选择",
+                            onClick = {
+                                val nextModel = if (modeCfg.model in p.models) {
+                                    modeCfg.model
+                                } else {
+                                    p.primaryModelOrEmpty()
+                                }
+                                onChange(modeCfg.copy(providerId = p.id, model = nextModel))
+                                showProviderPicker = false
                             }
-                            onChange(modeCfg.copy(providerId = p.id, model = nextModel))
-                            showProviderPicker = false
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -285,6 +337,12 @@ private fun BridgeModeCard(
 
     if (showModelPicker) {
         var customModel by remember { mutableStateOf(modeCfg.model) }
+        var searchQuery by remember { mutableStateOf("") }
+        val models = selectedProvider?.models.orEmpty()
+        val filteredModels = remember(models, searchQuery) {
+            val q = searchQuery.trim()
+            if (q.isEmpty()) models else models.filter { it.contains(q, ignoreCase = true) }
+        }
         AppDialog(
             title = "选择或输入模型 ID",
             onDismiss = { showModelPicker = false },
@@ -294,35 +352,51 @@ private fun BridgeModeCard(
                 showModelPicker = false
             }
         ) {
-            AppTextField(
-                value = customModel,
-                onValueChange = { customModel = it },
-                label = "手动输入模型 ID"
-            )
-            val models = selectedProvider?.models.orEmpty()
-            if (models.isNotEmpty()) {
-                AppText("从提供商模型列表快速选择：", fontSize = 12, color = secondaryTextColor())
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    models.forEach { m ->
-                        SelectableChip(
-                            label = m,
-                            selected = m == customModel.trim(),
-                            onClick = {
-                                onChange(modeCfg.copy(model = m))
-                                showModelPicker = false
-                            }
-                        )
-                    }
-                }
-            } else {
-                AppText(
-                    "当前提供商暂无预设模型，可直接手动输入模型 ID 或前往「提供商」页获取模型列表。",
-                    fontSize = 12,
-                    color = accentColor()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AppTextField(
+                    value = customModel,
+                    onValueChange = { customModel = it },
+                    label = "手动输入模型 ID"
                 )
+                if (models.size > 6) {
+                    AppTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = "搜索模型 (${filteredModels.size}/${models.size})"
+                    )
+                }
+                if (filteredModels.isNotEmpty()) {
+                    AppText("从提供商模型列表快速选择：", fontSize = 12, color = secondaryTextColor())
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        filteredModels.forEach { m ->
+                            SelectableChip(
+                                label = m,
+                                selected = m == customModel.trim(),
+                                onClick = {
+                                    onChange(modeCfg.copy(model = m))
+                                    showModelPicker = false
+                                }
+                            )
+                        }
+                    }
+                } else if (models.isNotEmpty()) {
+                    AppText("未找到匹配的模型", fontSize = 12, color = secondaryTextColor())
+                } else {
+                    AppText(
+                        "当前提供商暂无预设模型，可直接手动输入模型 ID 或前往「提供商」页获取模型列表。",
+                        fontSize = 12,
+                        color = accentColor()
+                    )
+                }
             }
         }
     }

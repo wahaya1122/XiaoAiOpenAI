@@ -27,6 +27,7 @@ object ConfigKeys {
     const val KEY_PROMPT_REPLACE_TEXT = "prompt_replace_text"
 
     // Appearance & Theme
+    const val KEY_UI_STYLE = "ui_style"
     const val KEY_THEME_MODE = "theme_mode"
     const val KEY_DYNAMIC_COLOR = "dynamic_color"
 

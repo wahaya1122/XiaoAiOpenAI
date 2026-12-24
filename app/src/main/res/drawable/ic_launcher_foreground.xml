@@ -1,0 +1,36 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer subtle halo ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,28C68.36,28 80,39.64 80,54C80,68.36 68.36,80 54,80C39.64,80 28,68.36 28,54C28,39.64 39.64,28 54,28Z"
+        android:strokeWidth="3.5"
+        android:strokeColor="#59FFFFFF" />
+    <!-- Bridge dual arcs suggesting multi-protocol AI routing -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,58C38,44 48,37 60,37C66,37 71,39 74,43"
+        android:strokeWidth="4.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M74,50C70,64 60,71 48,71C42,71 37,69 34,65"
+        android:strokeWidth="4.2"
+        android:strokeColor="#D9FFFFFF"
+        android:strokeLineCap="round" />
+    <!-- Central AI spark diamond -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,42C55.4,48.6 59.4,52.6 66,54C59.4,55.4 55.4,59.4 54,66C52.6,59.4 48.6,55.4 42,54C48.6,52.6 52.6,48.6 54,42Z" />
+    <!-- Endpoint nodes -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M74,43m-3.6,0a3.6,3.6 0 1,0 7.2,0a3.6,3.6 0 1,0 -7.2,0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34,65m-3.6,0a3.6,3.6 0 1,0 7.2,0a3.6,3.6 0 1,0 -7.2,0" />
+</vector>

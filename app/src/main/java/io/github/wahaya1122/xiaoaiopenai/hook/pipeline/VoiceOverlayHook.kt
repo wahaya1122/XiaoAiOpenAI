@@ -8,6 +8,7 @@ import io.github.wahaya1122.xiaoaiopenai.domain.ModuleConfig
 import io.github.wahaya1122.xiaoaiopenai.hook.dexkit.HookLocator
 import io.github.wahaya1122.xiaoaiopenai.hook.ipc.IntegrityRegistry
 import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.Collections
 import java.util.UUID
@@ -29,14 +30,13 @@ class VoiceOverlayHook(
     private val voiceStartSpeechExpiresAtMs = AtomicLong(0L)
     private val pendingVoiceAsrUntilMs = AtomicLong(0L)
     private val pendingVoiceLlmUntilMs = AtomicLong(0L)
-    private val hookedMainStartSpeech = AtomicBoolean(false)
     private val hookedMethods = Collections.synchronizedSet(HashSet<Method>())
 
     @Volatile
     private var lastVoiceIntent: Intent? = null
 
     @Volatile
-    private var lastEngineManager: Any? = null
+    private var lastEngineManagerRef: WeakReference<Any>? = null
 
     @Volatile
     private var expectedBridgeToken: String? = null
@@ -120,7 +120,7 @@ class VoiceOverlayHook(
             if (intent != null && cfg.resolveForVoice() != null) {
                 val now = System.currentTimeMillis()
                 lastVoiceIntent = Intent(intent)
-                lastEngineManager = chain.thisObject
+                lastEngineManagerRef = chain.thisObject?.let { WeakReference(it) }
                 pendingVoiceAsrUntilMs.set(now + VOICE_WINDOW_MS)
                 voiceStartSpeechExpiresAtMs.set(now + START_SPEECH_WINDOW_MS)
                 inVoiceStartSpeech.set(true)
@@ -140,27 +140,25 @@ class VoiceOverlayHook(
         module.hook(method).intercept { chain ->
             val engine = chain.proceed()
             if (isStartSpeechActive() && chain.getArg(0) == "main" && engine != null) {
-                if (hookedMainStartSpeech.compareAndSet(false, true)) {
-                    try {
-                        val startSpeechMethod = engine.javaClass.methods.firstOrNull {
-                            it.name == "startSpeech" && it.parameterCount == 1
-                        }
-                        val startAsrMethod = engine.javaClass.methods.firstOrNull {
-                            it.name == "startAsr" && it.parameterCount == 1
-                        }
-                        if (startSpeechMethod != null && startAsrMethod != null) {
-                            module.hook(startSpeechMethod).intercept { spChain ->
-                                if (isStartSpeechActive()) {
-                                    inVoiceStartSpeech.set(false)
-                                    ModuleLogger.i("VoiceRoute", "Switching main startSpeech -> startAsr (ASR only)")
-                                    return@intercept startAsrMethod.invoke(spChain.thisObject, spChain.getArg(0))
-                                }
-                                spChain.proceed()
-                            }
-                        }
-                    } catch (t: Throwable) {
-                        ModuleLogger.e("VoiceRoute", "Failed hooking main startSpeech", t)
+                try {
+                    val startSpeechMethod = engine.javaClass.methods.firstOrNull {
+                        it.name == "startSpeech" && it.parameterCount == 1
                     }
+                    val startAsrMethod = engine.javaClass.methods.firstOrNull {
+                        it.name == "startAsr" && it.parameterCount == 1
+                    }
+                    if (startSpeechMethod != null && startAsrMethod != null && hookedMethods.add(startSpeechMethod)) {
+                        module.hook(startSpeechMethod).intercept { spChain ->
+                            if (isStartSpeechActive()) {
+                                inVoiceStartSpeech.set(false)
+                                ModuleLogger.i("VoiceRoute", "Switching main startSpeech -> startAsr (ASR only)")
+                                return@intercept startAsrMethod.invoke(spChain.thisObject, spChain.getArg(0))
+                            }
+                            spChain.proceed()
+                        }
+                    }
+                } catch (t: Throwable) {
+                    ModuleLogger.e("VoiceRoute", "Failed hooking main startSpeech", t)
                 }
             }
             engine
@@ -196,7 +194,7 @@ class VoiceOverlayHook(
                 }.getOrNull()
                 if (!query.isNullOrBlank()) {
                     pendingVoiceAsrUntilMs.set(0L)
-                    val mgr = lastEngineManager
+                    val mgr = lastEngineManagerRef?.get()
                     val baseIntent = lastVoiceIntent
                     if (mgr != null && baseIntent != null) {
                         val token = UUID.randomUUID().toString()
@@ -206,6 +204,8 @@ class VoiceOverlayHook(
                             putExtra("xiaoai_claw_agent_id", "miclaw_v2")
                             putExtra(EXTRA_VOICE_BRIDGE_TOKEN, token)
                             removeExtra("engine_route_mode")
+                            removeExtra("queryOrigin")
+                            removeExtra("aiMemoryParam")
                         }
                         ModuleLogger.i("VoiceRoute", "ASR final -> miclaw_v2 text query (len=${query.length})")
                         mainHandler.post {

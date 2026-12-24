@@ -59,6 +59,7 @@ object HookLocator {
             runCatching { dexKitBridge?.close() }
             dexKitBridge = null
             DexKitCache.init(apkPath, dataDir)
+            DexKitCache.beginBatch()
         }
     }
 
@@ -66,6 +67,7 @@ object HookLocator {
         synchronized(lock) {
             bypassCache = false
             try {
+                DexKitCache.flushBatch()
                 dexKitBridge?.close()
             } catch (_: Throwable) {
             } finally {

@@ -2,6 +2,8 @@ package io.github.wahaya1122.xiaoaiopenai.util
 
 import io.github.wahaya1122.xiaoaiopenai.domain.Protocol
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UrlUtilsTest {
@@ -19,27 +21,51 @@ class UrlUtilsTest {
     }
 
     @Test
-    fun normalizeBaseUrl_stripsEndpointSuffixBeforeCheckingPath() {
+    fun normalizeBaseUrl_stripsOnlyLeafEndpointAndPreservesSubpathV1() {
         assertEquals(
             "https://example.com/v1",
             UrlUtils.normalizeBaseUrl("https://example.com/chat/completions", Protocol.OPENAI_CHAT)
         )
         assertEquals(
-            "https://example.com/v1",
-            UrlUtils.normalizeBaseUrl("https://example.com/responses", Protocol.OPENAI_RESPONSES)
+            "https://proxy.example.com/openai/v1",
+            UrlUtils.normalizeBaseUrl("https://proxy.example.com/openai/v1/chat/completions", Protocol.OPENAI_CHAT)
         )
         assertEquals(
-            "https://example.com/v1",
-            UrlUtils.normalizeBaseUrl("https://example.com/messages", Protocol.ANTHROPIC)
+            "https://proxy.example.com/gw/v1",
+            UrlUtils.normalizeBaseUrl("https://proxy.example.com/gw/v1/responses", Protocol.OPENAI_RESPONSES)
+        )
+        assertEquals(
+            "https://proxy.example.com/claude/v1",
+            UrlUtils.normalizeBaseUrl("https://proxy.example.com/claude/v1/messages", Protocol.ANTHROPIC)
         )
     }
 
     @Test
-    fun normalizeBaseUrl_preservesCustomPrefix() {
+    fun normalizeBaseUrl_autoPrependsSchemeAndPreservesCustomPrefix() {
         assertEquals(
             "https://proxy.example.com/custom/openai",
-            UrlUtils.normalizeBaseUrl("https://proxy.example.com/custom/openai/chat/completions", Protocol.OPENAI_CHAT)
+            UrlUtils.normalizeBaseUrl("proxy.example.com/custom/openai/chat/completions", Protocol.OPENAI_CHAT)
         )
+        assertEquals(
+            "http://192.168.1.10:11434/v1",
+            UrlUtils.normalizeBaseUrl("192.168.1.10:11434", Protocol.OPENAI_CHAT)
+        )
+    }
+
+    @Test
+    fun isLocalOrLanUrl_detectsLoopbackAndPrivateRanges() {
+        assertTrue(UrlUtils.isLocalOrLanUrl("http://localhost:11434/v1"))
+        assertTrue(UrlUtils.isLocalOrLanUrl("http://127.0.0.1:8000/v1"))
+        assertTrue(UrlUtils.isLocalOrLanUrl("http://[::1]:8080/v1"))
+        assertTrue(UrlUtils.isLocalOrLanUrl("http://192.168.31.50:11434/v1"))
+        assertTrue(UrlUtils.isLocalOrLanUrl("http://10.0.0.5:3000/v1"))
+        assertTrue(UrlUtils.isLocalOrLanUrl("http://172.16.0.9:11434/v1"))
+        assertTrue(UrlUtils.isLocalOrLanUrl("http://172.31.255.1:11434/v1"))
+        assertTrue(UrlUtils.isLocalOrLanUrl("http://ollama.local:11434/v1"))
+
+        assertFalse(UrlUtils.isLocalOrLanUrl("https://api.openai.com/v1"))
+        assertFalse(UrlUtils.isLocalOrLanUrl("http://172.32.0.1:11434/v1"))
+        assertFalse(UrlUtils.isLocalOrLanUrl("https://192.168.1.1.example.com/v1"))
     }
 
     @Test
@@ -47,6 +73,10 @@ class UrlUtilsTest {
         assertEquals(
             "https://example.com/v1/chat/completions",
             UrlUtils.buildEndpoint("https://example.com/chat/completions", Protocol.OPENAI_CHAT)
+        )
+        assertEquals(
+            "https://proxy.example.com/openai/v1/chat/completions",
+            UrlUtils.buildEndpoint("https://proxy.example.com/openai/v1/chat/completions", Protocol.OPENAI_CHAT)
         )
         assertEquals(
             "https://example.com/v1/responses",

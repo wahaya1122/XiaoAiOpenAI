@@ -8,11 +8,13 @@ import io.github.wahaya1122.xiaoaiopenai.domain.Protocol
 import io.github.wahaya1122.xiaoaiopenai.domain.ProviderConfig
 import io.github.wahaya1122.xiaoaiopenai.domain.ThemeMode
 import io.github.wahaya1122.xiaoaiopenai.domain.ThinkingLevel
+import io.github.wahaya1122.xiaoaiopenai.domain.UiStyle
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
 object ConfigRepository {
+    private const val BACKUP_SCHEMA_VERSION = 1
 
     fun load(prefs: SharedPreferences): ModuleConfig {
         val rawProviders = prefs.getString(ConfigKeys.KEY_PROVIDERS_JSON, null)
@@ -41,6 +43,7 @@ object ConfigRepository {
             hookVoiceOverlay = prefs.getBoolean(ConfigKeys.KEY_HOOK_VOICE_OVERLAY, true),
             anthropicForceTempOne = prefs.getBoolean(ConfigKeys.KEY_ANTHROPIC_FORCE_TEMP_ONE, true),
             ipcToken = prefs.getString(ConfigKeys.KEY_IPC_TOKEN, "").orEmpty(),
+            uiStyle = UiStyle.fromCode(prefs.getInt(ConfigKeys.KEY_UI_STYLE, UiStyle.MIUIX.code)),
             themeMode = ThemeMode.fromCode(prefs.getInt(ConfigKeys.KEY_THEME_MODE, ThemeMode.SYSTEM.code)),
             dynamicColor = prefs.getBoolean(ConfigKeys.KEY_DYNAMIC_COLOR, true),
             promptReplaceEnabled = globalReplaceEnabled,
@@ -63,6 +66,7 @@ object ConfigRepository {
             if (cfg.ipcToken.isNotBlank()) {
                 putString(ConfigKeys.KEY_IPC_TOKEN, cfg.ipcToken)
             }
+            putInt(ConfigKeys.KEY_UI_STYLE, cfg.uiStyle.code)
             putInt(ConfigKeys.KEY_THEME_MODE, cfg.themeMode.code)
             putBoolean(ConfigKeys.KEY_DYNAMIC_COLOR, cfg.dynamicColor)
             putBoolean(ConfigKeys.KEY_PROMPT_REPLACE_ENABLED, cfg.promptReplaceEnabled)
@@ -72,6 +76,83 @@ object ConfigRepository {
                 writeBridgeMode(this, mode, cfg.modeConfig(mode))
             }
             apply()
+        }
+    }
+
+    fun exportToJson(cfg: ModuleConfig): String {
+        val modesObj = JSONObject()
+        BridgeMode.entries.forEach { mode ->
+            val m = cfg.modeConfig(mode)
+            modesObj.put(
+                mode.key,
+                JSONObject()
+                    .put("enabled", m.enabled)
+                    .put("providerId", m.providerId)
+                    .put("model", m.model.trim())
+                    .put("thinking", m.thinking.wireId)
+                    .put("temperature", m.temperature)
+            )
+        }
+        val root = JSONObject()
+            .put("schemaVersion", BACKUP_SCHEMA_VERSION)
+            .put("enabled", cfg.enabled)
+            .put("loggingEnabled", cfg.loggingEnabled)
+            .put("debugToast", cfg.debugToast)
+            .put("hookVoiceOverlay", cfg.hookVoiceOverlay)
+            .put("anthropicForceTempOne", cfg.anthropicForceTempOne)
+            .put("uiStyle", cfg.uiStyle.code)
+            .put("themeMode", cfg.themeMode.code)
+            .put("dynamicColor", cfg.dynamicColor)
+            .put("promptReplaceEnabled", cfg.promptReplaceEnabled)
+            .put("promptReplaceText", cfg.promptReplaceText)
+            .put("providers", JSONArray(serializeProviders(cfg.providers)))
+            .put("modes", modesObj)
+        // Intentionally omit ipcToken from backups so device-local IPC authentication tokens stay private.
+        return root.toString(2)
+    }
+
+    fun importFromJson(raw: String, existing: ModuleConfig): ModuleConfig? {
+        if (raw.isBlank()) return null
+        return try {
+            val root = JSONObject(raw)
+            val providersArr = root.optJSONArray("providers")
+            val providers = if (providersArr != null) {
+                parseProviders(providersArr.toString())
+            } else {
+                existing.providers
+            }
+            val modesObj = root.optJSONObject("modes")
+            fun parseMode(mode: BridgeMode, fallback: BridgeModeConfig): BridgeModeConfig {
+                val obj = modesObj?.optJSONObject(mode.key) ?: return fallback
+                val rawTemp = obj.opt("temperature")?.toString()
+                return BridgeModeConfig(
+                    enabled = obj.optBoolean("enabled", fallback.enabled),
+                    providerId = obj.optString("providerId", fallback.providerId),
+                    model = obj.optString("model", fallback.model).trim(),
+                    thinking = ThinkingLevel.fromWireId(obj.optString("thinking", fallback.thinking.wireId), mode.defaultThinking),
+                    temperature = parseTemperature(rawTemp)
+                )
+            }
+            ModuleConfig(
+                enabled = root.optBoolean("enabled", existing.enabled),
+                loggingEnabled = root.optBoolean("loggingEnabled", existing.loggingEnabled),
+                debugToast = root.optBoolean("debugToast", existing.debugToast),
+                hookVoiceOverlay = root.optBoolean("hookVoiceOverlay", existing.hookVoiceOverlay),
+                anthropicForceTempOne = root.optBoolean("anthropicForceTempOne", existing.anthropicForceTempOne),
+                ipcToken = existing.ipcToken,
+                uiStyle = UiStyle.fromCode(root.optInt("uiStyle", existing.uiStyle.code)),
+                themeMode = ThemeMode.fromCode(root.optInt("themeMode", existing.themeMode.code)),
+                dynamicColor = root.optBoolean("dynamicColor", existing.dynamicColor),
+                promptReplaceEnabled = root.optBoolean("promptReplaceEnabled", existing.promptReplaceEnabled),
+                promptReplaceText = root.optString("promptReplaceText", existing.promptReplaceText),
+                providers = providers,
+                voice = parseMode(BridgeMode.VOICE, existing.voice),
+                auto = parseMode(BridgeMode.AUTO, existing.auto),
+                quick = parseMode(BridgeMode.QUICK, existing.quick),
+                expert = parseMode(BridgeMode.EXPERT, existing.expert)
+            )
+        } catch (_: Throwable) {
+            null
         }
     }
 
