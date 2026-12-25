@@ -179,4 +179,44 @@ class ConfigRepositoryTest {
         assertTrue(migrated.expert.enabled)
         assertEquals("claude-sonnet-4", migrated.expert.model)
     }
+
+    @Test
+    fun saveLoadAndBackup_roundTripsUiAgentAndSupportsLegacyJsonWithoutUiAgent() {
+        val prefs = FakeSharedPreferences()
+        val ua = io.github.wahaya1122.xiaoaiopenai.domain.UiAgentConfig(
+            enabled = true,
+            providerId = "p-vision",
+            model = "qwen2.5-vl-72b",
+            thinking = ThinkingLevel.HIGH,
+            temperature = 0.15,
+            coordMode = io.github.wahaya1122.xiaoaiopenai.domain.UiAgentCoordMode.NORM_1,
+            maxSteps = 22,
+            stepDelayMs = 1200,
+            screenshotMaxEdge = 1440,
+            screenshotQuality = 82,
+            includeAccessibilityHint = false,
+            showStatusOverlay = false,
+            customPrompt = "Wait carefully after search"
+        )
+        val original = ModuleConfig(
+            enabled = true,
+            ipcToken = "tok-ua",
+            uiAgent = ua
+        )
+
+        ConfigRepository.save(prefs, original)
+        val loaded = ConfigRepository.load(prefs)
+        assertEquals(ua, loaded.uiAgent)
+
+        val exported = ConfigRepository.exportToJson(original)
+        val imported = ConfigRepository.importFromJson(exported, ModuleConfig(ipcToken = "keep-me"))
+        assertNotNull(imported)
+        assertEquals("keep-me", imported!!.ipcToken)
+        assertEquals(ua, imported.uiAgent)
+
+        val legacyJson = JSONObject(exported).apply { remove("uiAgent") }.toString()
+        val importedLegacy = ConfigRepository.importFromJson(legacyJson, original)
+        assertNotNull(importedLegacy)
+        assertEquals(ua, importedLegacy!!.uiAgent)
+    }
 }

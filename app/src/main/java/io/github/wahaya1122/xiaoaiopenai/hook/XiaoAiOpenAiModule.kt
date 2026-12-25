@@ -19,6 +19,7 @@ import io.github.wahaya1122.xiaoaiopenai.hook.ipc.IntegrityRegistry
 import io.github.wahaya1122.xiaoaiopenai.hook.pipeline.LlmPipelineHook
 import io.github.wahaya1122.xiaoaiopenai.hook.pipeline.ModeRoutingHook
 import io.github.wahaya1122.xiaoaiopenai.hook.pipeline.VoiceOverlayHook
+import io.github.wahaya1122.xiaoaiopenai.hook.uiagent.UiAgentControllerHook
 import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
 
 class XiaoAiOpenAiModule : XposedModule() {
@@ -45,6 +46,15 @@ class XiaoAiOpenAiModule : XposedModule() {
             loadConfig = ::loadConfig,
             getCurrentModeName = modeRoutingHook::getCurrentAiModeName,
             consumePendingVoiceLlmRequest = voiceOverlayHook::consumePendingVoiceLlmRequest,
+            showToast = ::showToast
+        )
+    }
+
+    private val uiAgentControllerHook by lazy {
+        UiAgentControllerHook(
+            module = this,
+            mainHandler = mainHandler,
+            loadConfig = ::loadConfig,
             showToast = ::showToast
         )
     }
@@ -98,6 +108,7 @@ class XiaoAiOpenAiModule : XposedModule() {
             modeRoutingHook.install(cl)
             voiceOverlayHook.install(cl)
             llmPipelineHook.install(cl)
+            uiAgentControllerHook.install(cl)
         } finally {
             HookLocator.closeSession()
         }

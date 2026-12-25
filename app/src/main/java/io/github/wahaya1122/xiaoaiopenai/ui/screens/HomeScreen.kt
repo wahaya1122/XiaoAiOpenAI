@@ -73,13 +73,14 @@ fun HomeScreen(
 
     val failedCount = status.hooks.count { it.state == HookState.FAILED }
     val okCount = status.hooks.count { it.state != HookState.FAILED }
+    val uiAgentActive = cfg.resolveForUiAgent() != null
     val activeModesCount = BridgeMode.entries.count { mode ->
         val enabledOverride = if (mode == BridgeMode.VOICE) cfg.hookVoiceOverlay else true
         val modeCfg = cfg.modeConfig(mode)
         val provider = cfg.findProvider(modeCfg.providerId)
         val model = modeCfg.model.ifBlank { provider?.primaryModelOrEmpty().orEmpty() }
         cfg.enabled && enabledOverride && modeCfg.enabled && provider != null && provider.isValid && model.isNotBlank()
-    }
+    } + if (uiAgentActive) 1 else 0
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -156,6 +157,8 @@ fun HomeScreen(
                         mode = mode
                     )
                 }
+                AppDivider()
+                UiAgentOverviewRow(cfg = cfg)
             }
         }
 
@@ -342,7 +345,7 @@ private fun HeroStatusCard(
             )
             MetricTile(
                 label = "启用模式",
-                value = "$activeModesCount/4",
+                value = "$activeModesCount/5",
                 valueColor = if (activeModesCount > 0) accentColor() else secondaryTextColor(),
                 modifier = Modifier.weight(1f)
             )
@@ -405,6 +408,48 @@ private fun ModeOverviewRow(
                     .background(dotColor)
             )
             AppText(label, fontSize = 13, fontWeight = FontWeight.Medium)
+        }
+        Spacer(Modifier.width(12.dp))
+        AppText(
+            text = summary,
+            fontSize = 13,
+            fontWeight = FontWeight.Medium,
+            color = if (active && modelText.isNotBlank()) accentColor() else secondaryTextColor(),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun UiAgentOverviewRow(cfg: ModuleConfig) {
+    val ua = cfg.uiAgent
+    val provider = cfg.findProvider(ua.providerId)
+    val modelText = ua.model.ifBlank { provider?.primaryModelOrEmpty().orEmpty() }
+    val active = cfg.enabled && ua.enabled && provider != null && provider.isValid
+    val dotColor = when {
+        active && modelText.isNotBlank() -> successColor()
+        cfg.enabled && ua.enabled -> warningColor()
+        else -> secondaryTextColor().copy(alpha = 0.5f)
+    }
+    val summary = when {
+        !cfg.enabled || !ua.enabled -> "未启用（走官方）"
+        provider == null || !provider.isValid -> "未配置有效提供商"
+        modelText.isBlank() -> "${provider.name} · 未选模型"
+        else -> "${provider.name} · $modelText"
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            AppText("智控 (UIAgent)", fontSize = 13, fontWeight = FontWeight.Medium)
         }
         Spacer(Modifier.width(12.dp))
         AppText(

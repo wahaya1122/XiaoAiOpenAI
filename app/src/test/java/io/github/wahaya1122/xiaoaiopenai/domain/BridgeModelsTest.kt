@@ -112,4 +112,58 @@ class BridgeModelsTest {
         )
         assertEquals(false, remoteNoKey.isValid)
     }
+
+    @Test
+    fun resolveForUiAgent_resolvesAndClampsBounds() {
+        val cfg = ModuleConfig(
+            enabled = true,
+            anthropicForceTempOne = false,
+            providers = listOf(testProvider),
+            uiAgent = UiAgentConfig(
+                enabled = true,
+                providerId = testProvider.id,
+                model = "  qwen2.5-vl-72b  ",
+                thinking = ThinkingLevel.LOW,
+                temperature = 5.0,
+                coordMode = UiAgentCoordMode.IMAGE_PIXEL,
+                maxSteps = 999,
+                stepDelayMs = 50,
+                screenshotMaxEdge = 100,
+                screenshotQuality = 10,
+                includeAccessibilityHint = false,
+                showStatusOverlay = false,
+                customPrompt = "Prefer search button"
+            )
+        )
+        val resolved = cfg.resolveForUiAgent()!!
+        assertEquals("qwen2.5-vl-72b", resolved.model)
+        assertEquals(UiAgentCoordMode.IMAGE_PIXEL, resolved.coordMode)
+        assertEquals(UiAgentConfig.MAX_TEMPERATURE, resolved.temperature, 0.001)
+        assertEquals(UiAgentConfig.MAX_MAX_STEPS, resolved.maxSteps)
+        assertEquals(UiAgentConfig.MIN_STEP_DELAY_MS, resolved.stepDelayMs)
+        assertEquals(UiAgentConfig.MIN_SCREENSHOT_MAX_EDGE, resolved.screenshotMaxEdge)
+        assertEquals(UiAgentConfig.MIN_SCREENSHOT_QUALITY, resolved.screenshotQuality)
+        assertEquals(false, resolved.includeAccessibilityHint)
+        assertEquals(false, resolved.showStatusOverlay)
+        assertEquals(false, resolved.anthropicForceTempOne)
+        assertEquals("Prefer search button", resolved.customPrompt)
+
+        assertNull(cfg.copy(enabled = false).resolveForUiAgent())
+        assertNull(cfg.copy(uiAgent = cfg.uiAgent.copy(enabled = false)).resolveForUiAgent())
+        assertEquals(UiAgentCoordMode.NORM_1000, UiAgentCoordMode.fromWireId("unknown"))
+        assertEquals(UiAgentCoordMode.NORM_1, UiAgentCoordMode.fromWireId("norm_1"))
+    }
+
+    @Test
+    fun removeProvider_clearsUiAgentBindingWhenMatched() {
+        val cfg = ModuleConfig(
+            enabled = true,
+            providers = listOf(testProvider),
+            uiAgent = UiAgentConfig(enabled = true, providerId = "p1", model = "gpt-4o")
+        )
+        val updated = cfg.removeProvider("p1")
+        assertEquals("", updated.uiAgent.providerId)
+        assertEquals("", updated.uiAgent.model)
+        assertNull(updated.resolveForUiAgent())
+    }
 }

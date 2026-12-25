@@ -36,6 +36,21 @@ object ConfigKeys {
     // Providers JSON
     const val KEY_PROVIDERS_JSON = "providers_json"
 
+    // UIAgent Config Keys
+    const val KEY_UIAGENT_ENABLED = "uiagent_enabled"
+    const val KEY_UIAGENT_PROVIDER_ID = "uiagent_provider_id"
+    const val KEY_UIAGENT_MODEL = "uiagent_model"
+    const val KEY_UIAGENT_THINKING = "uiagent_thinking"
+    const val KEY_UIAGENT_TEMP = "uiagent_temp"
+    const val KEY_UIAGENT_COORD_MODE = "uiagent_coord_mode"
+    const val KEY_UIAGENT_MAX_STEPS = "uiagent_max_steps"
+    const val KEY_UIAGENT_STEP_DELAY_MS = "uiagent_step_delay_ms"
+    const val KEY_UIAGENT_SCREENSHOT_MAX_EDGE = "uiagent_screenshot_max_edge"
+    const val KEY_UIAGENT_SCREENSHOT_QUALITY = "uiagent_screenshot_quality"
+    const val KEY_UIAGENT_A11Y_HINT = "uiagent_a11y_hint"
+    const val KEY_UIAGENT_STATUS_OVERLAY = "uiagent_status_overlay"
+    const val KEY_UIAGENT_CUSTOM_PROMPT = "uiagent_custom_prompt"
+
     // Defaults
     const val DEFAULT_MODEL = "gpt-4o-mini"
     const val DEFAULT_TEMP = "0.7"

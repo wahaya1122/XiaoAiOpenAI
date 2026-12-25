@@ -60,7 +60,8 @@ data class ModuleConfig(
     val voice: BridgeModeConfig = BridgeModeConfig(thinking = BridgeMode.VOICE.defaultThinking),
     val auto: BridgeModeConfig = BridgeModeConfig(thinking = BridgeMode.AUTO.defaultThinking),
     val quick: BridgeModeConfig = BridgeModeConfig(thinking = BridgeMode.QUICK.defaultThinking),
-    val expert: BridgeModeConfig = BridgeModeConfig(thinking = BridgeMode.EXPERT.defaultThinking)
+    val expert: BridgeModeConfig = BridgeModeConfig(thinking = BridgeMode.EXPERT.defaultThinking),
+    val uiAgent: UiAgentConfig = UiAgentConfig()
 ) {
     fun modeConfig(mode: BridgeMode): BridgeModeConfig = when (mode) {
         BridgeMode.VOICE -> voice
@@ -85,12 +86,19 @@ data class ModuleConfig(
         fun clearIfMatched(m: BridgeModeConfig): BridgeModeConfig =
             if (m.providerId == providerId) m.copy(providerId = "", model = "") else m
 
+        val clearedUiAgent = if (uiAgent.providerId == providerId) {
+            uiAgent.copy(providerId = "", model = "")
+        } else {
+            uiAgent
+        }
+
         return copy(
             providers = providers.filterNot { it.id == providerId },
             voice = clearIfMatched(voice),
             auto = clearIfMatched(auto),
             quick = clearIfMatched(quick),
-            expert = clearIfMatched(expert)
+            expert = clearIfMatched(expert),
+            uiAgent = clearedUiAgent
         )
     }
 
@@ -121,5 +129,46 @@ data class ModuleConfig(
     fun resolveForVoice(): ResolvedBridgeConfig? {
         if (!hookVoiceOverlay) return null
         return resolveBridge(voice)
+    }
+
+    fun resolveForUiAgent(): ResolvedUiAgentConfig? {
+        if (!enabled || !uiAgent.enabled) return null
+        val provider = findProvider(uiAgent.providerId) ?: return null
+        if (!provider.isValid) return null
+        val modelId = uiAgent.model.trim().ifEmpty { provider.primaryModelOrEmpty() }
+        if (modelId.isBlank()) return null
+        return ResolvedUiAgentConfig(
+            providerName = provider.name,
+            protocol = provider.protocol,
+            baseUrl = provider.baseUrl,
+            apiKey = provider.apiKey,
+            model = modelId,
+            thinking = uiAgent.thinking,
+            temperature = uiAgent.temperature.coerceIn(
+                UiAgentConfig.MIN_TEMPERATURE,
+                UiAgentConfig.MAX_TEMPERATURE
+            ),
+            coordMode = uiAgent.coordMode,
+            maxSteps = uiAgent.maxSteps.coerceIn(
+                UiAgentConfig.MIN_MAX_STEPS,
+                UiAgentConfig.MAX_MAX_STEPS
+            ),
+            stepDelayMs = uiAgent.stepDelayMs.coerceIn(
+                UiAgentConfig.MIN_STEP_DELAY_MS,
+                UiAgentConfig.MAX_STEP_DELAY_MS
+            ),
+            screenshotMaxEdge = uiAgent.screenshotMaxEdge.coerceIn(
+                UiAgentConfig.MIN_SCREENSHOT_MAX_EDGE,
+                UiAgentConfig.MAX_SCREENSHOT_MAX_EDGE
+            ),
+            screenshotQuality = uiAgent.screenshotQuality.coerceIn(
+                UiAgentConfig.MIN_SCREENSHOT_QUALITY,
+                UiAgentConfig.MAX_SCREENSHOT_QUALITY
+            ),
+            includeAccessibilityHint = uiAgent.includeAccessibilityHint,
+            showStatusOverlay = uiAgent.showStatusOverlay,
+            customPrompt = uiAgent.customPrompt,
+            anthropicForceTempOne = anthropicForceTempOne
+        )
     }
 }

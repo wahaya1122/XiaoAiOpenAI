@@ -3,6 +3,9 @@ package io.github.wahaya1122.xiaoaiopenai.net
 import io.github.wahaya1122.xiaoaiopenai.domain.BridgeModeConfig
 import io.github.wahaya1122.xiaoaiopenai.domain.Protocol
 import io.github.wahaya1122.xiaoaiopenai.domain.ProviderConfig
+import io.github.wahaya1122.xiaoaiopenai.domain.ResolvedUiAgentConfig
+import io.github.wahaya1122.xiaoaiopenai.domain.UiAgentConfig
+import io.github.wahaya1122.xiaoaiopenai.hook.uiagent.UiAgentVlmClient
 import io.github.wahaya1122.xiaoaiopenai.util.PromptUtils
 import io.github.wahaya1122.xiaoaiopenai.util.UrlUtils
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +16,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class TestResult(
     val success: Boolean,
@@ -29,6 +33,9 @@ data class FetchModelsResult(
 object ApiClient {
     private const val ANTHROPIC_VERSION = "2023-06-01"
     private const val TEST_PROMPT = "Reply with OK only."
+    // Valid 32x32 solid blue JPEG for multimodal vision connectivity testing.
+    private const val TEST_VISION_JPEG_BASE64 =
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAgACADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCvRRRX6gfGBRRRQAUUUUAFFFFAH//Z"
 
     suspend fun fetchModels(
         protocol: Protocol,
@@ -114,6 +121,58 @@ object ApiClient {
         } catch (t: Throwable) {
             val latency = System.currentTimeMillis() - startMs
             TestResult(false, "请求异常 (${latency}ms)：${t.javaClass.simpleName}: ${t.message}", latency)
+        }
+    }
+
+    suspend fun testUiAgentVision(
+        provider: ProviderConfig?,
+        uiAgentCfg: UiAgentConfig,
+        anthropicForceTempOne: Boolean
+    ): TestResult = withContext(Dispatchers.IO) {
+        if (provider == null) {
+            return@withContext TestResult(false, "请先选择提供商")
+        }
+        if (provider.apiKey.isBlank() && !UrlUtils.isLocalOrLanUrl(provider.baseUrl)) {
+            return@withContext TestResult(false, "提供商「${provider.name}」未填写 API Key")
+        }
+        val modelId = uiAgentCfg.model.trim().ifEmpty { provider.primaryModelOrEmpty() }
+        if (modelId.isBlank()) {
+            return@withContext TestResult(false, "请先选择或输入模型 ID")
+        }
+        val resolved = ResolvedUiAgentConfig(
+            providerName = provider.name,
+            protocol = provider.protocol,
+            baseUrl = provider.baseUrl,
+            apiKey = provider.apiKey,
+            model = modelId,
+            thinking = uiAgentCfg.thinking,
+            temperature = uiAgentCfg.temperature.coerceIn(
+                UiAgentConfig.MIN_TEMPERATURE,
+                UiAgentConfig.MAX_TEMPERATURE
+            ),
+            coordMode = uiAgentCfg.coordMode,
+            maxSteps = uiAgentCfg.maxSteps,
+            stepDelayMs = uiAgentCfg.stepDelayMs,
+            screenshotMaxEdge = uiAgentCfg.screenshotMaxEdge,
+            screenshotQuality = uiAgentCfg.screenshotQuality,
+            includeAccessibilityHint = uiAgentCfg.includeAccessibilityHint,
+            showStatusOverlay = uiAgentCfg.showStatusOverlay,
+            customPrompt = uiAgentCfg.customPrompt,
+            anthropicForceTempOne = anthropicForceTempOne
+        )
+        val res = UiAgentVlmClient.requestNextStep(
+            cfg = resolved,
+            systemPrompt = "You are verifying vision support.",
+            userPrompt = TEST_PROMPT,
+            jpegBase64 = TEST_VISION_JPEG_BASE64,
+            cancelSignal = AtomicBoolean(false)
+        )
+        if (res.success) {
+            val snippet = res.text.trim().take(60).ifBlank { "视觉响应正常" }
+            TestResult(true, "HTTP ${res.httpCode} (${res.latencyMs}ms)：$snippet", res.latencyMs)
+        } else {
+            val prefix = if (res.httpCode > 0) "HTTP ${res.httpCode} (${res.latencyMs}ms)：" else "(${res.latencyMs}ms) "
+            TestResult(false, "$prefix${res.errorMessage.take(220)}", res.latencyMs)
         }
     }
 

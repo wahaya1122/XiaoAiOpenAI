@@ -1,6 +1,8 @@
 package io.github.wahaya1122.xiaoaiopenai.hook.dexkit
 
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import io.github.wahaya1122.xiaoaiopenai.hook.ipc.IntegrityRegistry
 import io.github.wahaya1122.xiaoaiopenai.log.ModuleLogger
 import org.luckypray.dexkit.DexKitBridge
@@ -488,6 +490,208 @@ object HookLocator {
                         add { name = "isAiBotControl"; paramCount = 0 }
                         add { name = "isInUiAgentState"; paramCount = 0 }
                     }
+                }
+            }.firstOrNull(validator)
+        }
+    }
+
+    fun locateControlAppRunner(cl: ClassLoader): LocatedMethod? {
+        val validator: (Method) -> Boolean = { m ->
+            m.name == "controlApp" &&
+                m.parameterCount == 1 &&
+                m.parameterTypes[0] == String::class.java &&
+                m.returnType.name.endsWith("AppResult")
+        }
+        return withMethodCache("uiagent_control_app_runner", cl, validator) { dk ->
+            dk.findMethods(cl) {
+                matcher {
+                    declaredClass {
+                        usingStrings("UIAgentControlAppRunner", "MC.uiAgent.controlApp")
+                    }
+                    name = "controlApp"
+                    paramTypes("java.lang.String")
+                }
+            }.firstOrNull(validator) ?: dk.findMethods(cl) {
+                matcher {
+                    usingStrings("MC.uiAgent.controlApp")
+                    name = "controlApp"
+                    paramTypes("java.lang.String")
+                }
+            }.firstOrNull(validator) ?: dk.findMethods(cl) {
+                matcher {
+                    name = "controlApp"
+                    paramTypes("java.lang.String")
+                }
+            }.firstOrNull(validator)
+        }
+    }
+
+    fun locateScreenShotUtilClass(cl: ClassLoader): LocatedClass? {
+        val validator: (Class<*>) -> Boolean = { cls ->
+            cls.declaredMethods.any { m ->
+                m.name == "takeScreenshotAndExcludeSelf" &&
+                    m.parameterCount == 5 &&
+                    m.returnType == Bitmap::class.java
+            }
+        }
+        return withClassCache("uiagent_screenshot_util", cl, validator) { dk ->
+            dk.findClasses(cl) {
+                matcher {
+                    methods {
+                        add {
+                            name = "takeScreenshotAndExcludeSelf"
+                            paramCount = 5
+                            returnType = "android.graphics.Bitmap"
+                        }
+                    }
+                }
+            }.firstOrNull(validator) ?: dk.findClasses(cl) {
+                matcher {
+                    usingStrings("UIAgentScreenShotUtil")
+                }
+            }.firstOrNull(validator)
+        }
+    }
+
+    fun locateInputMethodHelperClass(cl: ClassLoader): LocatedClass? {
+        val validator: (Class<*>) -> Boolean = { cls ->
+            val names = cls.declaredMethods.mapTo(HashSet()) { it.name }
+            "mockClickInDisplay" in names &&
+                "mockScrollInDisplay" in names &&
+                "sendBack" in names &&
+                "sendEnter" in names
+        }
+        return withClassCache("uiagent_input_helper", cl, validator) { dk ->
+            dk.findClasses(cl) {
+                matcher {
+                    methods {
+                        add { name = "mockClickInDisplay" }
+                        add { name = "mockScrollInDisplay" }
+                    }
+                }
+            }.firstOrNull(validator) ?: dk.findClasses(cl) {
+                matcher {
+                    usingStrings("InputMethodHelper", "MiuiInputManager")
+                }
+            }.firstOrNull(validator)
+        }
+    }
+
+    fun locateInputEventUtilsClass(cl: ClassLoader): LocatedClass? {
+        val validator: (Class<*>) -> Boolean = { cls ->
+            cls.declaredMethods.any { m ->
+                (m.name == "insertTextForCatcher" && m.parameterCount == 8) ||
+                    (m.name == "injectTextToDisplay" && m.parameterCount == 4)
+            }
+        }
+        return withClassCache("uiagent_input_event_utils", cl, validator) { dk ->
+            dk.findClasses(cl) {
+                matcher {
+                    methods {
+                        add {
+                            name = "insertTextForCatcher"
+                            paramCount = 8
+                        }
+                        add {
+                            name = "injectTextToDisplay"
+                            paramCount = 4
+                        }
+                    }
+                }
+            }.firstOrNull(validator) ?: dk.findClasses(cl) {
+                matcher {
+                    methods {
+                        add {
+                            name = "injectTextToDisplay"
+                            paramCount = 4
+                        }
+                    }
+                }
+            }.firstOrNull(validator) ?: dk.findClasses(cl) {
+                matcher {
+                    usingStrings("EventUtils", "injectTextToDisplay, text = ")
+                }
+            }.firstOrNull(validator)
+        }
+    }
+
+    fun locateLaunchAppClass(cl: ClassLoader): LocatedClass? {
+        val validator: (Class<*>) -> Boolean = { cls ->
+            cls.declaredMethods.any { m ->
+                m.name == "launchApp" &&
+                    m.parameterCount == 2 &&
+                    m.parameterTypes[0] == Context::class.java &&
+                    m.parameterTypes[1] == String::class.java
+            }
+        }
+        return withClassCache("uiagent_launch_app", cl, validator) { dk ->
+            dk.findClasses(cl) {
+                matcher {
+                    methods {
+                        add {
+                            name = "launchApp"
+                            paramTypes("android.content.Context", "java.lang.String")
+                        }
+                        add { name = "launchAppIntoDisplay" }
+                    }
+                }
+            }.firstOrNull(validator) ?: dk.findClasses(cl) {
+                matcher {
+                    usingStrings("LaunchApp", "IActivityTaskManagerSingleton")
+                }
+            }.firstOrNull(validator)
+        }
+    }
+
+    fun locateAppTaskUtilsClass(cl: ClassLoader): LocatedClass? {
+        val validator: (Class<*>) -> Boolean = { cls ->
+            cls.declaredMethods.any { m ->
+                (m.name == "getTopTaskOfDisplay" && m.parameterCount == 1 && m.parameterTypes[0] == Int::class.javaPrimitiveType) ||
+                    (m.name == "getTopTaskOfDefaultDisplay" && m.parameterCount == 0)
+            }
+        }
+        return withClassCache("uiagent_task_utils", cl, validator) { dk ->
+            dk.findClasses(cl) {
+                matcher {
+                    methods {
+                        add {
+                            name = "getTopTaskOfDisplay"
+                            paramTypes("int")
+                        }
+                    }
+                }
+            }.firstOrNull(validator) ?: dk.findClasses(cl) {
+                matcher {
+                    usingStrings("UIAgentTaskUtils", "getTasks")
+                }
+            }.firstOrNull(validator)
+        }
+    }
+
+    fun locateUiManagerBridgeMethod(cl: ClassLoader): LocatedMethod? {
+        val validator: (Method) -> Boolean = { m ->
+            Modifier.isStatic(m.modifiers) &&
+                m.name == "getUiManagerBridge" &&
+                m.parameterCount == 0 &&
+                m.returnType.methods.any { rm ->
+                    rm.name == "exitBoardNoAnimation" &&
+                        rm.parameterCount == 1 &&
+                        rm.parameterTypes[0] == Boolean::class.javaPrimitiveType
+                }
+        }
+        return withMethodCache("uiagent_ui_bridge", cl, validator) { dk ->
+            dk.findMethods(cl) {
+                matcher {
+                    declaredClass {
+                        usingStrings("BusinessApplication")
+                    }
+                    name = "getUiManagerBridge"
+                    paramCount = 0
+                }
+            }.firstOrNull(validator) ?: dk.findMethods(cl) {
+                matcher {
+                    name = "getUiManagerBridge"
+                    paramCount = 0
                 }
             }.firstOrNull(validator)
         }

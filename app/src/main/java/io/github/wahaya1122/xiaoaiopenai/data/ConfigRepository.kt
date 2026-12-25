@@ -8,6 +8,8 @@ import io.github.wahaya1122.xiaoaiopenai.domain.Protocol
 import io.github.wahaya1122.xiaoaiopenai.domain.ProviderConfig
 import io.github.wahaya1122.xiaoaiopenai.domain.ThemeMode
 import io.github.wahaya1122.xiaoaiopenai.domain.ThinkingLevel
+import io.github.wahaya1122.xiaoaiopenai.domain.UiAgentConfig
+import io.github.wahaya1122.xiaoaiopenai.domain.UiAgentCoordMode
 import io.github.wahaya1122.xiaoaiopenai.domain.UiStyle
 import org.json.JSONArray
 import org.json.JSONObject
@@ -54,7 +56,8 @@ object ConfigRepository {
             voice = readBridgeMode(prefs, BridgeMode.VOICE),
             auto = readBridgeMode(prefs, BridgeMode.AUTO),
             quick = readBridgeMode(prefs, BridgeMode.QUICK),
-            expert = readBridgeMode(prefs, BridgeMode.EXPERT)
+            expert = readBridgeMode(prefs, BridgeMode.EXPERT),
+            uiAgent = readUiAgent(prefs)
         )
     }
 
@@ -79,6 +82,7 @@ object ConfigRepository {
             BridgeMode.entries.forEach { mode ->
                 writeBridgeMode(this, mode, cfg.modeConfig(mode))
             }
+            writeUiAgent(this, cfg.uiAgent)
             apply()
         }
     }
@@ -97,6 +101,22 @@ object ConfigRepository {
                     .put("temperature", m.temperature)
             )
         }
+        val ua = cfg.uiAgent
+        val uiAgentObj = JSONObject()
+            .put("enabled", ua.enabled)
+            .put("providerId", ua.providerId)
+            .put("model", ua.model.trim())
+            .put("thinking", ua.thinking.wireId)
+            .put("temperature", ua.temperature)
+            .put("coordMode", ua.coordMode.wireId)
+            .put("maxSteps", ua.maxSteps)
+            .put("stepDelayMs", ua.stepDelayMs)
+            .put("screenshotMaxEdge", ua.screenshotMaxEdge)
+            .put("screenshotQuality", ua.screenshotQuality)
+            .put("includeAccessibilityHint", ua.includeAccessibilityHint)
+            .put("showStatusOverlay", ua.showStatusOverlay)
+            .put("customPrompt", ua.customPrompt)
+
         val root = JSONObject()
             .put("schemaVersion", BACKUP_SCHEMA_VERSION)
             .put("enabled", cfg.enabled)
@@ -113,6 +133,7 @@ object ConfigRepository {
             .put("promptReplaceText", cfg.promptReplaceText)
             .put("providers", JSONArray(serializeProviders(cfg.providers)))
             .put("modes", modesObj)
+            .put("uiAgent", uiAgentObj)
         // Intentionally omit ipcToken from backups so device-local IPC authentication tokens stay private.
         return root.toString(2)
     }
@@ -139,6 +160,42 @@ object ConfigRepository {
                     temperature = parseTemperature(rawTemp)
                 )
             }
+            val uiAgentObj = root.optJSONObject("uiAgent")
+            val fallbackUa = existing.uiAgent
+            val parsedUiAgent = if (uiAgentObj != null) {
+                UiAgentConfig(
+                    enabled = uiAgentObj.optBoolean("enabled", fallbackUa.enabled),
+                    providerId = uiAgentObj.optString("providerId", fallbackUa.providerId),
+                    model = uiAgentObj.optString("model", fallbackUa.model).trim(),
+                    thinking = ThinkingLevel.fromWireId(
+                        uiAgentObj.optString("thinking", fallbackUa.thinking.wireId),
+                        ThinkingLevel.OFF
+                    ),
+                    temperature = parseUiAgentTemperature(uiAgentObj.opt("temperature")?.toString()),
+                    coordMode = UiAgentCoordMode.fromWireId(
+                        uiAgentObj.optString("coordMode", fallbackUa.coordMode.wireId)
+                    ),
+                    maxSteps = uiAgentObj.optInt("maxSteps", fallbackUa.maxSteps)
+                        .coerceIn(UiAgentConfig.MIN_MAX_STEPS, UiAgentConfig.MAX_MAX_STEPS),
+                    stepDelayMs = uiAgentObj.optInt("stepDelayMs", fallbackUa.stepDelayMs)
+                        .coerceIn(UiAgentConfig.MIN_STEP_DELAY_MS, UiAgentConfig.MAX_STEP_DELAY_MS),
+                    screenshotMaxEdge = uiAgentObj.optInt("screenshotMaxEdge", fallbackUa.screenshotMaxEdge)
+                        .coerceIn(UiAgentConfig.MIN_SCREENSHOT_MAX_EDGE, UiAgentConfig.MAX_SCREENSHOT_MAX_EDGE),
+                    screenshotQuality = uiAgentObj.optInt("screenshotQuality", fallbackUa.screenshotQuality)
+                        .coerceIn(UiAgentConfig.MIN_SCREENSHOT_QUALITY, UiAgentConfig.MAX_SCREENSHOT_QUALITY),
+                    includeAccessibilityHint = uiAgentObj.optBoolean(
+                        "includeAccessibilityHint",
+                        fallbackUa.includeAccessibilityHint
+                    ),
+                    showStatusOverlay = uiAgentObj.optBoolean(
+                        "showStatusOverlay",
+                        fallbackUa.showStatusOverlay
+                    ),
+                    customPrompt = uiAgentObj.optString("customPrompt", fallbackUa.customPrompt)
+                )
+            } else {
+                fallbackUa
+            }
             ModuleConfig(
                 enabled = root.optBoolean("enabled", existing.enabled),
                 loggingEnabled = root.optBoolean("loggingEnabled", existing.loggingEnabled),
@@ -157,7 +214,8 @@ object ConfigRepository {
                 voice = parseMode(BridgeMode.VOICE, existing.voice),
                 auto = parseMode(BridgeMode.AUTO, existing.auto),
                 quick = parseMode(BridgeMode.QUICK, existing.quick),
-                expert = parseMode(BridgeMode.EXPERT, existing.expert)
+                expert = parseMode(BridgeMode.EXPERT, existing.expert),
+                uiAgent = parsedUiAgent
             )
         } catch (_: Throwable) {
             null
@@ -255,6 +313,77 @@ object ConfigRepository {
         raw?.toDoubleOrNull()
             ?.coerceIn(BridgeModeConfig.MIN_TEMPERATURE, BridgeModeConfig.MAX_TEMPERATURE)
             ?: BridgeModeConfig.DEFAULT_TEMPERATURE
+
+    private fun parseUiAgentTemperature(raw: String?): Double =
+        raw?.toDoubleOrNull()
+            ?.coerceIn(UiAgentConfig.MIN_TEMPERATURE, UiAgentConfig.MAX_TEMPERATURE)
+            ?: UiAgentConfig.DEFAULT_TEMPERATURE
+
+    private fun readUiAgent(prefs: SharedPreferences): UiAgentConfig {
+        val tempStr = prefs.getString(
+            ConfigKeys.KEY_UIAGENT_TEMP,
+            UiAgentConfig.DEFAULT_TEMPERATURE.toString()
+        )
+        return UiAgentConfig(
+            enabled = prefs.getBoolean(ConfigKeys.KEY_UIAGENT_ENABLED, false),
+            providerId = prefs.getString(ConfigKeys.KEY_UIAGENT_PROVIDER_ID, "").orEmpty(),
+            model = prefs.getString(ConfigKeys.KEY_UIAGENT_MODEL, "").orEmpty(),
+            thinking = ThinkingLevel.fromWireId(
+                prefs.getString(ConfigKeys.KEY_UIAGENT_THINKING, null),
+                ThinkingLevel.OFF
+            ),
+            temperature = parseUiAgentTemperature(tempStr),
+            coordMode = UiAgentCoordMode.fromWireId(
+                prefs.getString(ConfigKeys.KEY_UIAGENT_COORD_MODE, UiAgentCoordMode.NORM_1000.wireId)
+            ),
+            maxSteps = prefs.getInt(ConfigKeys.KEY_UIAGENT_MAX_STEPS, UiAgentConfig.DEFAULT_MAX_STEPS)
+                .coerceIn(UiAgentConfig.MIN_MAX_STEPS, UiAgentConfig.MAX_MAX_STEPS),
+            stepDelayMs = prefs.getInt(ConfigKeys.KEY_UIAGENT_STEP_DELAY_MS, UiAgentConfig.DEFAULT_STEP_DELAY_MS)
+                .coerceIn(UiAgentConfig.MIN_STEP_DELAY_MS, UiAgentConfig.MAX_STEP_DELAY_MS),
+            screenshotMaxEdge = prefs.getInt(
+                ConfigKeys.KEY_UIAGENT_SCREENSHOT_MAX_EDGE,
+                UiAgentConfig.DEFAULT_SCREENSHOT_MAX_EDGE
+            ).coerceIn(UiAgentConfig.MIN_SCREENSHOT_MAX_EDGE, UiAgentConfig.MAX_SCREENSHOT_MAX_EDGE),
+            screenshotQuality = prefs.getInt(
+                ConfigKeys.KEY_UIAGENT_SCREENSHOT_QUALITY,
+                UiAgentConfig.DEFAULT_SCREENSHOT_QUALITY
+            ).coerceIn(UiAgentConfig.MIN_SCREENSHOT_QUALITY, UiAgentConfig.MAX_SCREENSHOT_QUALITY),
+            includeAccessibilityHint = prefs.getBoolean(ConfigKeys.KEY_UIAGENT_A11Y_HINT, true),
+            showStatusOverlay = prefs.getBoolean(ConfigKeys.KEY_UIAGENT_STATUS_OVERLAY, true),
+            customPrompt = prefs.getString(ConfigKeys.KEY_UIAGENT_CUSTOM_PROMPT, "").orEmpty()
+        )
+    }
+
+    private fun writeUiAgent(editor: SharedPreferences.Editor, cfg: UiAgentConfig) {
+        editor.putBoolean(ConfigKeys.KEY_UIAGENT_ENABLED, cfg.enabled)
+        editor.putString(ConfigKeys.KEY_UIAGENT_PROVIDER_ID, cfg.providerId)
+        editor.putString(ConfigKeys.KEY_UIAGENT_MODEL, cfg.model.trim())
+        editor.putString(ConfigKeys.KEY_UIAGENT_THINKING, cfg.thinking.wireId)
+        editor.putString(
+            ConfigKeys.KEY_UIAGENT_TEMP,
+            cfg.temperature.coerceIn(UiAgentConfig.MIN_TEMPERATURE, UiAgentConfig.MAX_TEMPERATURE).toString()
+        )
+        editor.putString(ConfigKeys.KEY_UIAGENT_COORD_MODE, cfg.coordMode.wireId)
+        editor.putInt(
+            ConfigKeys.KEY_UIAGENT_MAX_STEPS,
+            cfg.maxSteps.coerceIn(UiAgentConfig.MIN_MAX_STEPS, UiAgentConfig.MAX_MAX_STEPS)
+        )
+        editor.putInt(
+            ConfigKeys.KEY_UIAGENT_STEP_DELAY_MS,
+            cfg.stepDelayMs.coerceIn(UiAgentConfig.MIN_STEP_DELAY_MS, UiAgentConfig.MAX_STEP_DELAY_MS)
+        )
+        editor.putInt(
+            ConfigKeys.KEY_UIAGENT_SCREENSHOT_MAX_EDGE,
+            cfg.screenshotMaxEdge.coerceIn(UiAgentConfig.MIN_SCREENSHOT_MAX_EDGE, UiAgentConfig.MAX_SCREENSHOT_MAX_EDGE)
+        )
+        editor.putInt(
+            ConfigKeys.KEY_UIAGENT_SCREENSHOT_QUALITY,
+            cfg.screenshotQuality.coerceIn(UiAgentConfig.MIN_SCREENSHOT_QUALITY, UiAgentConfig.MAX_SCREENSHOT_QUALITY)
+        )
+        editor.putBoolean(ConfigKeys.KEY_UIAGENT_A11Y_HINT, cfg.includeAccessibilityHint)
+        editor.putBoolean(ConfigKeys.KEY_UIAGENT_STATUS_OVERLAY, cfg.showStatusOverlay)
+        editor.putString(ConfigKeys.KEY_UIAGENT_CUSTOM_PROMPT, cfg.customPrompt)
+    }
 
     private fun hasLegacyConfig(prefs: SharedPreferences): Boolean =
         BridgeMode.entries.any { prefs.contains("${it.key}_api_key") }
